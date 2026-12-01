@@ -9,7 +9,44 @@ const shapes = {
   cone: () => new T.ConeGeometry(0.5, 1, 24),
   torus: () => new T.TorusGeometry(0.4, 0.12, 12, 32),
 };
+const faceAxes = [
+  [[1,0,0], [0,0,-1], [0,1,0]], [[-1,0,0], [0,0,1], [0,1,0]],
+  [[0,1,0], [1,0,0], [0,0,-1]], [[0,-1,0], [1,0,0], [0,0,1]],
+  [[0,0,1], [1,0,0], [0,1,0]], [[0,0,-1], [-1,0,0], [0,1,0]],
+];
+
+function extrudedBox(depths) {
+  const positions = [], uvs = [], faces = [];
+  const corners = [[-1,-1], [1,-1], [1,1], [-1,1]];
+  for (const [face, [normal, u, v]] of faceAxes.entries()) {
+    const ring = (radius, offset) => corners.map(([x, y]) =>
+      normal.map((n, i) => n * offset + radius * (u[i] * x + v[i] * y)));
+    const quad = (a,b,c,d) => {
+      positions.push(...a,...b,...c,...a,...c,...d);
+      uvs.push(0,0,1,0,1,1,0,0,1,1,0,1);
+      faces.push(face, face);
+    };
+    const outer = ring(0.5, 0.5);
+    if (!depths[face]) { quad(...outer); continue; }
+    const base = ring(0.36, 0.5);
+    const cap = ring(0.36, 0.5 + depths[face]);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      quad(outer[i], outer[j], base[j], base[i]);
+      quad(base[i], base[j], cap[j], cap[i]);
+    }
+    quad(...cap);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  geometry.userData.editFaces = faces;
+  return geometry;
+}
+
 export function buildModelGeometry(object) {
+  if (object.extrusions?.some(Boolean)) return extrudedBox(object.extrusions);
   return object.shape === 'box' && object.bevel > 0
     ? new RoundedBoxGeometry(1, 1, 1, 3, object.bevel)
     : shapes[object.shape]();
@@ -41,6 +78,9 @@ export function parseModel(data) {
   }
   for (const object of data.objects) {
     if (!object || !Object.hasOwn(shapes, object.shape) ||
+        (object.extrusions !== undefined && (object.shape !== 'box' || !Array.isArray(object.extrusions) ||
+          object.extrusions.length !== 6 || !object.extrusions.every(depth => Number.isFinite(depth) && depth >= 0 && depth <= 20) ||
+          (object.bevel > 0 && object.extrusions.some(Boolean)))) ||
         (object.bevel !== undefined && (!Number.isFinite(object.bevel) || object.bevel < 0 ||
           object.bevel > 0.49 || (object.shape !== 'box' && object.bevel !== 0))) ||
         (object.array !== undefined && (!Number.isInteger(object.array) || object.array < 1 || object.array > 20)) ||
@@ -80,6 +120,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     selected = index;
     const object = objects[index];
     get('fields').disabled = !object;
+    get('face-tools').hidden = object?.shape !== 'box';
     if (!object) return;
     get('name').value = object.name;
     get('color').value = object.color;
@@ -87,7 +128,8 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     get('metalness').value = object.metalness ?? 0;
     get('roughness').value = object.roughness ?? 1;
     get('opacity').value = object.opacity ?? 1;
-    get('bevel').disabled = object.shape !== 'box';
+    get('bevel').disabled = object.shape !== 'box' || Boolean(object.extrusions?.some(Boolean));
+    updateDepth();
     get('bevel').value = object.bevel ?? 0;
     get('array').value = object.array ?? 1;
     get('spacing').value = object.spacing ?? 1.25;
@@ -180,6 +222,26 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
       say(error.message);
     }
   };
+  function updateDepth() {
+    const object = objects[selected];
+    get('face-depth').value = object?.extrusions?.[Number(get('face').value)] ?? 0;
+  }
+  get('face').onchange = updateDepth;
+  get('extrude').onclick = () => {
+    const object = objects[selected];
+    if (object?.shape !== 'box') return;
+    if (object.bevel > 0) return say('Zet Afronding op 0 om kubusvlakken te bewerken.');
+    const face = Number(get('face').value);
+    const depth = get('face-depth').valueAsNumber;
+    if (!Number.isInteger(face) || face < 0 || face > 5 || !Number.isFinite(depth) || depth < 0 || depth > 20) {
+      return say('Gebruik een diepte van 0 tot 20.');
+    }
+    const extrusions = object.extrusions?.slice() ?? [0,0,0,0,0,0];
+    if (extrusions[face] === depth) return;
+    extrusions[face] = depth;
+    edit(objects.map((item, index) => index === selected ? {...object, extrusions} : item), selected);
+    say(depth ? 'Vlak uitgetrokken' : 'Uittrekking verwijderd');
+  };
   get('duplicate').onclick = () => {
     if (objects.length >= 200) return say('Maximaal 200 objecten per modelproject');
     const copy = structuredClone(objects[selected]);
@@ -224,6 +286,14 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   return {
     render,
     selected(mesh) { select(model.children.indexOf(mesh)); },
+    pickFace(hit) {
+      const object = objects[selected];
+      if (!hit || object?.shape !== 'box' || object.bevel > 0 || !Number.isInteger(hit.faceIndex)) return;
+      const face = hit.object.geometry.userData.editFaces?.[hit.faceIndex] ?? Math.floor(hit.faceIndex / 2);
+      if (face < 0 || face > 5) return;
+      get('face').value = String(face);
+      updateDepth();
+    },
     commitTransform(mesh) {
       const index = model.children.indexOf(mesh);
       if (index < 0) return;
