@@ -43,3 +43,17 @@ test('benchmark completes a healthy sample window', () => {
   for (let t = 0; t < 5000 && !result; t += 20) result = run.push(t, 20);
   assert.deepEqual(result, {fps: 50, p95: 20, stopped: false});
 });
+
+test('benchmark report retains twenty independent samples with their configuration', async () => {
+  const {BenchmarkReport} = await import('../engine/benchmark-report.mjs');
+  const report = new BenchmarkReport();
+  const run = {quality: 'medium', fps: 30, stopped: false};
+  report.add(run);
+  run.fps = 60;
+  assert.equal(report.toJSON().runs[0].fps, 30);
+  for (let i = 0; i < 21; i++) report.add({fps: i, stopped: i === 20});
+  const payload = JSON.parse(JSON.stringify(report));
+  assert.equal(payload.schemaVersion, 1);
+  assert.equal(payload.runs.length, 20);
+  assert.deepEqual(payload.runs.at(-1), {fps: 20, stopped: true});
+});

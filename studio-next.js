@@ -13,6 +13,7 @@ import {buildGardenGame} from './garden-game.js';
 import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
+import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
 
@@ -30,6 +31,9 @@ let level;
 let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false,importing=false;
 let last, frameWindow = [], windowTime = 0, adaptive = new AdaptiveQuality();
 let benchmark, benchmarkRun, benchmarkBuildMs, contextLost = false;
+let benchmarkConfig;
+const benchmarkReport = new BenchmarkReport();
+const activeProfile = () => $('quality').value === 'adaptive' ? adaptive.profile : $('quality').value;
 function say(t){status.textContent=t}
 function updateLighting(){scene.background=new T.Color(cinema?0x101827:night||project==='neon'?0x17243d:0x9db8c9);sun.intensity=cinema?3:night?.25:2.4;hemi.intensity=cinema?.65:night?.45:.85;rim.visible=cinema;scene.environmentIntensity=night&&!cinema?.15:project==='robot'?.8:.35;$('light').setAttribute('aria-pressed',String(night));$('cinema').setAttribute('aria-pressed',String(cinema))}
 function resize(){const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientHeight);renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(composer){composer.setPixelRatio(Math.min(renderer.getPixelRatio(),1.25));composer.setSize(w,h)}}
@@ -191,8 +195,54 @@ $('bench-start').onclick = () => {
   $('project').value = 'benchmark';
   load('benchmark');
   if (!benchmark) return;
+  benchmarkConfig = {
+    strategy: $('bench-mode').value,
+    targetTriangles: Number($('bench-size').value),
+    quality: activeProfile(),
+    objectCount: benchmark.count,
+    renderWidth: renderer.domElement.width,
+    renderHeight: renderer.domElement.height,
+    buildMs: Math.round(benchmarkBuildMs),
+    startedAt: new Date().toISOString(),
+  };
   benchmarkRun = new BenchmarkRun();
   $('bench-result').textContent = 'Meten… ' + benchmark.count + ' objecten';
+};
+
+function reportBenchmark(result, info) {
+  const calls = info.render.calls;
+  const triangles = info.render.triangles;
+  benchmarkReport.add({...benchmarkConfig, ...result, calls, triangles});
+  const label = benchmarkConfig.strategy + ' · ' + benchmarkConfig.quality +
+    ' · ' + benchmarkConfig.targetTriangles.toLocaleString('nl-BE') + ' doeltris · ' +
+    result.fps.toFixed(1) + ' FPS · p95 ' + result.p95.toFixed(1) + ' ms · ' +
+    calls + ' calls · ' + triangles.toLocaleString('nl-BE') + ' getekende tris';
+  $('bench-result').textContent = (result.stopped ? 'Gestopt wegens trage frames. ' : '') +
+    label + ' · ' + benchmarkConfig.buildMs + ' ms scèneopbouw';
+  const history = $('bench-history');
+  const item = document.createElement('li');
+  item.textContent = label + (result.stopped ? ' · afgebroken' : '');
+  history.prepend(item);
+  if (history.children.length > 20) history.lastElementChild.remove();
+  $('bench-download').disabled = $('bench-copy').disabled = false;
+}
+
+const benchmarkJSON = () => JSON.stringify(benchmarkReport, null, 2);
+$('bench-download').onclick = () => {
+  const url = URL.createObjectURL(new Blob([benchmarkJSON()], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'studio-benchmark.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$('bench-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(benchmarkJSON());
+    say('Meetrapport gekopieerd');
+  } catch {
+    say('Kopiëren is niet beschikbaar. Gebruik Download meetrapport.');
+  }
 };
 
 function resetTiming() {
@@ -246,11 +296,7 @@ renderer.setAnimationLoop(timestamp => {
   const result = benchmarkRun?.push(timestamp, frame);
   if (result) {
     benchmarkRun = null;
-    const prefix = result.stopped ? 'Gestopt wegens trage frames. ' : '';
-    $('bench-result').textContent = prefix + result.fps.toFixed(1) + ' FPS · p95 ' +
-      result.p95.toFixed(1) + ' ms · ' + info.render.calls + ' calls · ' +
-      info.render.triangles.toLocaleString('nl-BE') + ' getekende tris · ' +
-      Math.round(benchmarkBuildMs) + ' ms scèneopbouw';
+    reportBenchmark(result, info);
     if (result.stopped) {
       $('project').value = 'test';
       load('test');
