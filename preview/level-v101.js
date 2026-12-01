@@ -1,0 +1,421 @@
+import * as T from 'three';
+
+const storageKey = 'ai-3d-studio.level.v1';
+const palette = {
+  wall: ['Muur', 2, 1, 0.5, 0x64748b],
+  block: ['Krat', 1, 1, 1, 0xa16207],
+  spawn: ['Start', 0.6, 0.15, 0.6, 0x34d399],
+  coin: ['Munt', 0.4, 0.4, 0.4, 0xfbbf24],
+  gate: ['Muntpoort', 1.8, 1.15, 0.3, 0x38bdf8],
+  hazard: ['Gevarenzone', 0.9, 0.08, 0.9, 0xfb526b],
+  checkpoint: ['Checkpoint', 0.8, 0.12, 0.8, 0xa78bfa],
+  goal: ['Finish', 0.8, 0.15, 0.8, 0x38bdf8],
+};
+const starter = [
+  {kind: 'spawn', x: -4, z: 3, turn: 0},
+  {kind: 'goal', x: 4, z: -3, turn: 0},
+  {kind: 'coin', x: -3, z: -3, turn: 0},
+  {kind: 'coin', x: 1, z: 3, turn: 0},
+  {kind: 'wall', x: 0, z: 0, turn: 0},
+  {kind: 'wall', x: 2, z: 0, turn: 0},
+  {kind: 'block', x: -2, z: 1, turn: 0},
+];
+
+const challenge = [
+  {kind: 'spawn', x: -4, z: 4, turn: 0},
+  {kind: 'coin', x: -4, z: -3, turn: 0},
+  {kind: 'checkpoint', x: -1, z: -2, turn: 0},
+  {kind: 'coin', x: 1, z: 3, turn: 0},
+  {kind: 'goal', x: 4, z: -4, turn: 0},
+  {kind: 'gate', x: 4, z: -2, turn: 0},
+  {kind: 'hazard', x: -4, z: 0, turn: 0},
+  {kind: 'hazard', x: 1, z: 1, turn: 0},
+  {kind: 'block', x: -2, z: 0, turn: 0},
+  {kind: 'wall', x: 3, z: -3, turn: 1},
+  {kind: 'wall', x: 3, z: -5, turn: 1},
+  {kind: 'wall', x: 5, z: -3, turn: 1},
+  {kind: 'wall', x: 5, z: -5, turn: 1},
+];
+const templates = {arena: starter, challenge, blank: starter.slice(0, 2)};
+const neonLayout = [{"kind":"spawn","x":-4,"z":4,"turn":0},{"kind":"goal","x":5,"z":-5,"turn":0},{"kind":"coin","x":-4,"z":2,"turn":0},{"kind":"coin","x":-1,"z":4,"turn":0},{"kind":"coin","x":4,"z":4,"turn":0},{"kind":"coin","x":4,"z":1,"turn":0},{"kind":"coin","x":0,"z":0,"turn":0},{"kind":"coin","x":-4,"z":-2,"turn":0},{"kind":"coin","x":-1,"z":-4,"turn":0},{"kind":"coin","x":4,"z":-4,"turn":0},{"kind":"wall","x":-1,"z":2,"turn":0},{"kind":"wall","x":1,"z":2,"turn":0},{"kind":"wall","x":3,"z":2,"turn":0},{"kind":"wall","x":-3,"z":-1,"turn":0},{"kind":"wall","x":-1,"z":-1,"turn":0},{"kind":"wall","x":1,"z":-1,"turn":0},{"kind":"wall","x":0,"z":-3,"turn":0},{"kind":"wall","x":2,"z":-3,"turn":0},{"kind":"hazard","x":-4,"z":0,"turn":0},{"kind":"hazard","x":4,"z":-2,"turn":0},{"kind":"hazard","x":0,"z":3,"turn":0},{"kind":"hazard","x":2,"z":0,"turn":0},{"kind":"checkpoint","x":5,"z":0,"turn":0},{"kind":"checkpoint","x":-3,"z":-4,"turn":0},{"kind":"gate","x":5,"z":-3,"turn":0},{"kind":"block","x":-2,"z":4,"turn":0},{"kind":"block","x":3,"z":-5,"turn":0}];
+const solid = new Set(['wall', 'block', 'gate']);
+const lit = new Set(['spawn', 'goal', 'checkpoint', 'coin', 'gate', 'hazard']);
+
+function decode(data) {
+  const project = Array.isArray(data) ? {version: 1, items: data, limit: 0} : data;
+  if (project?.version !== 1 || !Array.isArray(project.items) || project.items.length > 120 ||
+      !project.items.every(valid) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
+    throw new Error('Ongeldig levelbestand');
+  }
+  return project;
+}
+
+function valid(item) {
+  return item && Object.hasOwn(palette, item.kind) &&
+    [item.x, item.z].every(value => Number.isInteger(value) && Math.abs(value) <= 5) &&
+    Number.isInteger(item.turn) && item.turn >= 0 && item.turn < 4;
+}
+
+function read(key = storageKey, neon = false) {
+  try {
+    return decode(JSON.parse(localStorage.getItem(key)));
+  } catch {
+    return {version: 1, items: structuredClone(neon ? neonLayout : starter), limit: neon ? 75 : 0};
+  }
+}
+
+export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false}) {
+  const key = neon ? storageKey + '.neon' : storageKey;
+  const panel = document.getElementById('level-editor');
+  const neonOption = new Option('NEON ESCAPE', 'neon');
+  const templateSelect = panel.querySelector('#level-template');
+  templateSelect.querySelector('option[value=neon]')?.remove();
+  if(neon){templateSelect.prepend(neonOption);templateSelect.value='neon';}else templateSelect.value='arena';
+  const list = panel.querySelector('#level-object');
+  const placement = panel.querySelector('#level-placement');
+  const actions = panel.querySelector('#level-actions');
+  const controls = panel.querySelector('#level-controls');
+  const playButton = panel.querySelector('#level-play');
+  const undoButton = panel.querySelector('#level-undo');
+  const timer = panel.querySelector('#level-limit');
+  const template = panel.querySelector('#level-template');
+  const projectFile = panel.querySelector('#level-file');
+  const hud = panel.querySelector('#level-hud');
+  const objects = new T.Group();
+  const floor = new T.Mesh(new T.BoxGeometry(12, 0.2, 12), new T.MeshStandardMaterial({color: neon ? 0x091323 : 0x26374d}));
+  floor.name = 'Vloer';
+  floor.position.y = -0.1;
+  floor.receiveShadow = true;
+  objects.name = 'Levelobjecten';
+  model.add(floor, objects);
+  let {items, limit} = read(key, neon);
+  let selected = -1;
+  const history = [];
+  const pressed = new Map();
+  const grabbed = new Set();
+  const colliders = [];
+  const player = new T.Mesh(new T.SphereGeometry(0.24, 16, 12), new T.MeshStandardMaterial({color: neon ? 0x67e8f9 : 0xf1f5f9, emissive: neon ? 0x0891b2 : 0, emissiveIntensity: .65}));
+  player.name = 'Speeltest';
+  player.material.roughness = 0.28;
+  player.castShadow = true;
+  const tiles = new T.InstancedMesh(new T.BoxGeometry(0.98, 0.025, 0.98),
+    new T.MeshStandardMaterial({roughness: 0.83}), 121);
+  tiles.name = 'Vloertegels';
+  tiles.receiveShadow = true;
+  const matrix = new T.Matrix4();
+  const color = new T.Color();
+  for (let index = 0; index < tiles.count; index++) {
+    const x = index % 11, z = Math.floor(index / 11);
+    tiles.setMatrixAt(index, matrix.makeTranslation(x - 5, 0, z - 5));
+    tiles.setColorAt(index, color.setHex((x + z) % 2 ? (neon ? 0x101f35 : 0x273b54) : (neon ? 0x172b46 : 0x304760)));
+  }
+  model.add(tiles);
+  player.position.y = 0.24;
+  let playing = false;
+  let finished = false;
+  let animationTime = 0;
+  let respawn, elapsed, deaths, contactedHazard;
+  let disposed = false;
+  const coinCount = () => items.filter(item => item.kind === 'coin').length;
+
+  function redraw() {
+    for (const mesh of [...objects.children]) {
+      objects.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    list.replaceChildren(new Option('Kies een object', '-1'));
+    colliders.length = 0;
+    timer.value = limit;
+    for (const [index, item] of items.entries()) {
+      const [label, w, h, d, baseColor] = palette[item.kind];
+      const color = neon ? ({wall:0x536e9b,block:0x8e59b8,coin:0xffdc62,hazard:0xff184e,gate:0x00d9ff,goal:0x00ffca,spawn:0x00c98b,checkpoint:0xc084fc}[item.kind]) : baseColor;
+      const geometry = item.kind === 'coin' ? new T.OctahedronGeometry(0.24) : new T.BoxGeometry(w, h, d);
+      const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
+        color, emissive: lit.has(item.kind) ? color : 0,
+        emissiveIntensity: neon ? (item.kind === 'hazard' ? 1.25 : item.kind === 'coin' ? .85 : .5) : .32, metalness: item.kind === 'coin' ? 0.55 : 0.12,
+        roughness: item.kind === 'coin' ? 0.28 : 0.65,
+      }));
+      mesh.name = label + ' ' + (index + 1);
+      mesh.position.set(item.x, item.kind === 'coin' ? 0.42 : h / 2, item.z);
+      mesh.rotation.y = item.turn * Math.PI / 2;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData = {role: item.kind};
+      objects.add(mesh);
+      list.add(new Option(mesh.name + ' · ' + item.x + ', ' + item.z, index));
+      if (solid.has(item.kind)) {
+        colliders.push([item.kind, item.x, item.z, (item.turn % 2 ? d : w) / 2, (item.turn % 2 ? w : d) / 2]);
+      }
+    }
+    list.value = selected;
+    actions.disabled = selected < 0;
+    undoButton.disabled = !history.length;
+    refresh();
+    highlight(objects.children[selected]);
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify({version: 1, items, limit}));
+      say('Level opgeslagen op dit toestel');
+    } catch {
+      say('Opslag niet beschikbaar. Exporteer je level als GLB.');
+    }
+    redraw();
+  }
+
+  function edit(change) {
+    if (playing || isBusy()) return;
+    history.push({items: structuredClone(items), limit});
+    if (history.length > 30) history.shift();
+    change();
+    save();
+  }
+
+  function stop() {
+    playing = false;
+    pressed.clear();
+    model.remove(player);
+    objects.children.forEach(mesh => { mesh.visible = true; });
+    controls.hidden = hud.hidden = true;
+    placement.hidden = false;
+    playButton.textContent = 'Speeltest';
+  }
+
+  function start() {
+    const spawn = items.find(item => item.kind === 'spawn');
+    if (!spawn || !items.some(item => item.kind === 'goal')) {
+      say('Plaats een startpunt en een finish voor je speeltest.');
+      return;
+    }
+    highlight(null);
+    playing = true;
+    finished = false;
+    grabbed.clear();
+    elapsed = deaths = 0;
+    respawn = spawn;
+    contactedHazard = null;
+    player.position.x = spawn.x;
+    player.position.z = spawn.z;
+    model.add(player);
+    placement.hidden = true;
+    controls.hidden = hud.hidden = false;
+    updateGates();
+    playButton.textContent = 'Stop test';
+    focusLevel();
+    report();
+  }
+
+  const vectors = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]};
+  const keys = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
+  function keydown(event) {
+    if (!playing || !keys[event.key] || /^(INPUT|SELECT)$/.test(event.target.tagName)) return;
+    event.preventDefault();
+    pressed.set(event.key, keys[event.key]);
+  }
+  const keyup = event => pressed.delete(event.key);
+  const clear = () => pressed.clear();
+
+  function updateGates() {
+    items.forEach((item, index) => {
+      if (item.kind === 'gate') objects.children[index].visible = grabbed.size < coinCount();
+    });
+  }
+
+  function report() {
+    const seconds = limit ? Math.max(0, Math.ceil(limit - elapsed)) : Math.floor(elapsed);
+    const count = (neon ? 'Kristallen ' : 'Munten ') + grabbed.size + '/' + coinCount();
+    const label = count + ' · ' + seconds + ' s · Resets ' + deaths;
+    if (hud.textContent !== label) hud.textContent = label;
+  }
+
+  function tick(dt) {
+    animationTime += dt;
+    for (const mesh of objects.children) {
+      if (mesh.userData.role !== 'coin' || !mesh.visible) continue;
+      mesh.rotation.y += dt * 1.8;
+      mesh.position.y = 0.42 + Math.sin(animationTime * 2.4 + mesh.position.x) * 0.065;
+    }
+    if (!playing || finished) return;
+    elapsed += dt;
+    report();
+    if (limit && elapsed >= limit) {
+      finished = true;
+      say(neon ? 'GAME OVER · Tijd voorbij! Stop en start opnieuw.' : 'Tijd voorbij. Stop en start de speeltest om opnieuw te proberen.');
+      if(neon) hud.textContent += ' · GAME OVER';
+      return;
+    }
+    if (!pressed.size) return;
+    let dx = 0, dz = 0;
+    for (const direction of new Set(pressed.values())) {
+      const [x, z] = vectors[direction];
+      dx += x;
+      dz += z;
+    }
+    const length = Math.hypot(dx, dz) || 1;
+    const canMove = (x, z) => Math.abs(x) <= 5.75 && Math.abs(z) <= 5.75 &&
+      !colliders.some(([kind, cx, cz, w, d]) =>
+        (kind !== 'gate' || grabbed.size < coinCount()) &&
+        Math.abs(x - cx) < w + 0.24 && Math.abs(z - cz) < d + 0.24);
+    const x = player.position.x + dx / length * 3.4 * dt;
+    if (canMove(x, player.position.z)) player.position.x = x;
+    const z = player.position.z + dz / length * 3.4 * dt;
+    if (canMove(player.position.x, z)) player.position.z = z;
+    const near = item => Math.hypot(player.position.x - item.x, player.position.z - item.z) < 0.54;
+    const hazard = items.find(item => item.kind === 'hazard' && near(item));
+    if (hazard && hazard !== contactedHazard) {
+      contactedHazard = hazard;
+      player.position.x = respawn.x;
+      player.position.z = respawn.z;
+      deaths++;
+      report();
+      say('Terug naar je laatste checkpoint');
+      return;
+    }
+    contactedHazard = hazard;
+    const checkpoint = items.find(item => item.kind === 'checkpoint' && near(item));
+    if (checkpoint && checkpoint !== respawn) {
+      respawn = checkpoint;
+      say('Checkpoint actief');
+    }
+    for (const [index, item] of items.entries()) {
+      if (item.kind === 'coin' && !grabbed.has(index) && near(item)) {
+        grabbed.add(index);
+        objects.children[index].visible = false;
+        updateGates();
+        report();
+      }
+    }
+    if (items.every((item, index) => item.kind !== 'coin' || grabbed.has(index)) &&
+        items.some(item => item.kind === 'goal' && near(item))) {
+      finished = true;
+      say(neon ? 'MISSIE VOLTOOID! Alle energiekristallen verzameld!' : 'Level voltooid! Alle munten verzameld.');
+      if(neon) hud.textContent += ' · GEWONNEN';
+    }
+  }
+
+  list.onchange = () => {
+    selected = Number(list.value);
+    actions.disabled = selected < 0;
+    highlight(objects.children[selected]);
+  };
+  panel.querySelector('#level-add').onclick = () => {
+    const kind = panel.querySelector('#level-kind').value;
+    if (items.length >= 120) return say('Dit level kan maximaal 120 objecten bevatten.');
+    edit(() => {
+      if (kind === 'spawn') items = items.filter(item => item.kind !== 'spawn');
+      const free = (x, z) => !items.some(item => item.x === x && item.z === z);
+      const cells = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
+      for (const x of cells) {
+        const z = cells.find(value => free(x, value));
+        if (z !== undefined) {
+          selected = items.push({kind, x, z, turn: 0}) - 1;
+          return;
+        }
+      }
+    });
+  };
+  actions.onclick = event => {
+    const action = event.target.dataset.edit;
+    if (!action || selected < 0) return;
+    const item = items[selected];
+    const vector = vectors[action];
+    if (vector) {
+      const next = {...item, x: item.x + vector[0], z: item.z + vector[1]};
+      if (!valid(next)) return;
+      if (items.some(other => other.x === next.x && other.z === next.z)) {
+        return say('Dit vak is al bezet');
+      }
+    }
+    edit(() => {
+      if (vector) {
+        item.x += vector[0];
+        item.z += vector[1];
+      } else if (action === 'rotate') {
+        item.turn = (item.turn + 1) % 4;
+      } else if (action === 'delete') {
+        items.splice(selected, 1);
+        selected = -1;
+      }
+    });
+  };
+  undoButton.onclick = () => {
+    if (!history.length || playing || isBusy()) return;
+    ({items, limit} = history.pop());
+    selected = -1;
+    save();
+  };
+  timer.onchange = () => {
+    const next = Math.min(600, Math.max(0, Math.round(Number(timer.value) || 0)));
+    if (next !== limit) edit(() => { limit = next; });
+    timer.value = limit;
+  };
+  panel.querySelector('#level-load-template').onclick = () => edit(() => {
+    items = structuredClone(template.value === 'neon' ? neonLayout : templates[template.value]);
+    limit = template.value === 'neon' ? 75 : template.value === 'challenge' ? 45 : 0;
+    selected = -1;
+  });
+  panel.querySelector('#level-save').onclick = () => {
+    if (playing || isBusy()) return;
+    const data = JSON.stringify({version: 1, items, limit}, null, 2);
+    const url = URL.createObjectURL(new Blob([data], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = neon ? 'neon-escape.studio.json' : 'gamelevel.studio.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  panel.querySelector('#level-open').onclick = () => projectFile.click();
+  projectFile.onchange = async () => {
+    const file = projectFile.files[0];
+    projectFile.value = '';
+    if (!file || playing || isBusy()) return;
+    try {
+      if (file.size > 100000) throw new Error('Levelbestand is te groot');
+      const project = decode(JSON.parse(await file.text()));
+      if (disposed || playing || isBusy()) return;
+      edit(() => {
+        ({items, limit} = project);
+        selected = -1;
+      });
+    } catch (error) {
+      if (!disposed) say('Openen mislukt: ' + error.message);
+    }
+  };
+  playButton.onclick = () => {
+    if (isBusy()) return;
+    if (playing) {
+      stop();
+      highlight(objects.children[selected]);
+      say('Speeltest gestopt');
+    } else start();
+  };
+  controls.onpointerdown = event => {
+    const direction = event.target.dataset.move;
+    if (!direction) return;
+    event.target.setPointerCapture(event.pointerId);
+    pressed.set(event.pointerId, direction);
+  };
+  const release = event => pressed.delete(event.pointerId);
+  controls.onpointerup = controls.onpointercancel = controls.onlostpointercapture = release;
+  window.addEventListener('keydown', keydown);
+  window.addEventListener('keyup', keyup);
+  window.addEventListener('blur', clear);
+  panel.hidden = false;
+  panel.open = true;
+  redraw();
+  return {
+    tick,
+    get playing() { return playing; },
+    cleanup() {
+      disposed = true;
+      stop();
+      panel.hidden = true;
+      window.removeEventListener('keydown', keydown);
+      window.removeEventListener('keyup', keyup);
+      window.removeEventListener('blur', clear);
+      player.geometry.dispose();
+      player.material.dispose();
+    },
+  };
+}
