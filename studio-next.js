@@ -13,6 +13,7 @@ import {buildGardenGame} from './garden-game.js';
 import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
+import {createBoxBatches} from './engine/static-instances.mjs';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -103,7 +104,7 @@ function load(id) {
   model.name = id;
   scene.add(model);
   if (id === 'villa') {
-    cleanup = buildVilla({model, scene, renderer});
+    cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
   } else if (id === 'garden') {
     const villaCleanup = buildVilla({model, scene, renderer});
     level = buildGardenGame({model,camera,controls,say,fit:()=>fit(model),isBusy:()=>importing||exporting});

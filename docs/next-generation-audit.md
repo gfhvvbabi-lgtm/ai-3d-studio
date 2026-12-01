@@ -15,3 +15,9 @@ Baseline: main op `1c2dce60e86537a5d1ea263fb5daed7e71d07ee4`, met webversie 1.0.
 | Fouten en browser | Module-uitval vóór de entry kan de status op Laden laten staan. Contextverlies heeft geen eigen gebruikersfeedback. Browsers hebben verschillende GPU-limieten. | Contextverlies tijdens testen zichtbaar maken. Werkelijke cijfers uit renderer.info en requestAnimationFrame tonen, zonder VRAM of CPU/GPU-bottleneck te schatten. |
 
 Deze eerste 2.0-increment bouwt het meetbare renderfundament. Optimalisaties in productie-assets, ECS, modellering, physics, world streaming, Android-export en AI-commando's volgen als afzonderlijke wijzigingen met eigen regressietests.
+
+## Villa als productieproef voor instancing
+
+In de webpreview worden 213 gevelstenen en 480 dakpannen bij generatie gegroepeerd per materiaal en afmeting. Zeven batches delen twee boxgeometrieën; de plaatsing, dakhelling, schaduwinstellingen en het totale aantal driehoeken blijven gelijk. De inspector toont de decoratiegroepen per batch. De optimalisatie is opt-in voor de Villa-viewport, zodat de Garden Quest-scène en de offline Android-entry hun bestaande objectstructuur gebruiken.
+
+De Three.js-test vergeleek beide door de echte Villa-builder gegenereerde scènegraphs. Het verschil is 686 meshobjecten. Dit is een structurele telling; schaduwpasses, culling en frametijden op Android vereisen meting op het toestel.
