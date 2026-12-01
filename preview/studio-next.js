@@ -16,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=modelkit1';
+import {buildModeling} from './engine/modeling.mjs?v=tenkit1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -153,7 +153,7 @@ function load(id) {
     });
     cleanup = level.cleanup;
   } else if (id === 'modeling') {
-    modeling = buildModeling({model, say, refresh: listParts, selectObject: select, frame: () => fit(model), isBusy: () => importing || exporting});
+    modeling = buildModeling({model, say, refresh: listParts, selectObject: select, frame: object => fit(object ?? model), isBusy: () => importing || exporting});
     cleanup = modeling.cleanup;
     const generator = new T.PMREMGenerator(renderer);
     const room = new RoomEnvironment();

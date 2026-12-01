@@ -7,6 +7,10 @@ const shapes = {
   sphere: () => new T.SphereGeometry(0.5, 24, 16),
   cylinder: () => new T.CylinderGeometry(0.5, 0.5, 1, 24),
   cone: () => new T.ConeGeometry(0.5, 1, 24),
+  plane: () => new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+  capsule: () => new T.CapsuleGeometry(0.3, 0.6, 8, 16),
+  tetrahedron: () => new T.TetrahedronGeometry(0.6),
+  octahedron: () => new T.OctahedronGeometry(0.6),
   torus: () => new T.TorusGeometry(0.4, 0.12, 12, 32),
 };
 const faceAxes = [
@@ -57,6 +61,8 @@ export function modelMaterial(object) {
   return new T.MeshStandardMaterial({
     color: object.color, metalness: object.metalness ?? 0, roughness: object.roughness ?? 1,
     opacity, transparent: opacity < 1, depthWrite: opacity === 1,
+    flatShading: Boolean(object.flat), wireframe: Boolean(object.wireframe),
+    side: object.shape === 'plane' ? T.DoubleSide : T.FrontSide,
   });
 }
 
@@ -114,6 +120,8 @@ export function parseModel(data) {
           object.bevel > 0.49 || (object.shape !== 'box' && object.bevel !== 0))) ||
         (object.array !== undefined && (!Number.isInteger(object.array) || object.array < 1 || object.array > 20)) ||
         (object.spacing !== undefined && (!Number.isFinite(object.spacing) || object.spacing < 0.1 || object.spacing > 50)) ||
+        (object.arrayAxis !== undefined && !axes.includes(object.arrayAxis)) ||
+        !['flat','wireframe'].every(field => object[field] === undefined || typeof object[field] === 'boolean') ||
         (object.mirror !== undefined && typeof object.mirror !== 'boolean') ||
         !['metalness', 'roughness', 'opacity'].every(field => object[field] === undefined ||
           (Number.isFinite(object[field]) && object[field] >= 0 && object[field] <= 1)) ||
@@ -154,6 +162,9 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     get('name').value = object.name;
     get('color').value = object.color;
     get('mirror').checked = object.mirror ?? false;
+    get('axis').value = object.arrayAxis ?? 'x';
+    get('flat').checked = object.flat ?? false;
+    get('wireframe').checked = object.wireframe ?? false;
     get('metalness').value = object.metalness ?? 0;
     get('roughness').value = object.roughness ?? 1;
     get('opacity').value = object.opacity ?? 1;
@@ -185,7 +196,12 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
       const mesh = copies > 1 ? new T.InstancedMesh(geometry, material, copies) : new T.Mesh(geometry, material);
       if (mesh.isInstancedMesh) {
         const transform = new T.Matrix4();
-        for (let i = 0; i < copies; i++) mesh.setMatrixAt(i, transform.makeTranslation(offsets[i], 0, 0));
+        const axis = axes.indexOf(object.arrayAxis ?? 'x');
+        for (let i = 0; i < copies; i++) {
+          const offset = offsets[i];
+          mesh.setMatrixAt(i, transform.makeTranslation(axis === 0 ? offset : 0,
+            axis === 1 ? offset : 0, axis === 2 ? offset : 0));
+        }
         mesh.computeBoundingBox();
         mesh.computeBoundingSphere();
       }
@@ -199,6 +215,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     });
     rendered = meshes;
     refresh();
+    refreshSearch();
     selectObject(meshes[index] ?? null);
     get('undo').disabled = past.length === 0;
     get('redo').disabled = future.length === 0;
@@ -235,6 +252,9 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   get('apply').onclick = () => {
     const object = {...objects[selected], name: get('name').value.trim() || 'Object', color: get('color').value};
     object.mirror = Boolean(get('mirror').checked);
+    object.arrayAxis = get('axis').value || 'x';
+    object.flat = Boolean(get('flat').checked);
+    object.wireframe = Boolean(get('wireframe').checked);
     for (const field of ['metalness', 'roughness', 'opacity']) {
       if (Number.isFinite(get(field).valueAsNumber)) object[field] = get(field).valueAsNumber;
     }
@@ -294,6 +314,30 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     if (objects.length + template.length > 200) return say('Maximaal 200 objecten per modelproject');
     const parts = template.map(object => ({...structuredClone(object), rotation:[0,0,0]}));
     edit([...objects, ...parts], objects.length);
+  };
+  function refreshSearch() {
+    const query = get('search').value?.trim().toLocaleLowerCase() ?? '';
+    const options = [new Option('Kies een object', '')];
+    objects.forEach((object, index) => {
+      if (object.name.toLocaleLowerCase().includes(query)) {
+        options.push(new Option(object.name + ' · ' + (index + 1), String(index)));
+      }
+    });
+    get('search-results').replaceChildren(...options);
+  }
+  get('search').oninput = refreshSearch;
+  get('search-results').onchange = () => {
+    const value = get('search-results').value;
+    if (value !== '' && rendered[Number(value)]) selectObject(rendered[Number(value)]);
+  };
+  get('focus').onclick = () => {
+    if (rendered[selected]) frame(rendered[selected]);
+  };
+  get('reset-transform').onclick = () => {
+    if (!objects[selected]) return;
+    edit(objects.map((object, index) => index === selected ? {
+      ...object, position: [0,0,0], rotation: [0,0,0], scale: [1,1,1],
+    } : object), selected);
   };
   get('duplicate').onclick = () => {
     if (objects.length >= 200) return say('Maximaal 200 objecten per modelproject');
