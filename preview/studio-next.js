@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=7';
+import {buildCityPark} from './engine/city-park.mjs?v=8';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -714,6 +714,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
 });
 
 renderer.setAnimationLoop(timestamp => {
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)cityPark?.updateAtmosphere(timestamp*.001);
   if (contextLost || document.hidden) return;
   const frame = last === undefined ? 0 : timestamp - last;
   last = timestamp;

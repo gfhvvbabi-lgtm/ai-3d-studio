@@ -24,6 +24,18 @@ export function canOccupy(map,x,z,radius, props=true) {
   for(const disks of [map.trunks??[],map.lampPosts??[],map.characters??[]]) {
     if(disks.some(([cx,cz,r])=>Math.hypot(x-cx,z-cz)<r+radius+clearance)) return false;
   }
+  if(props && (map.props??[]).some(q=>{
+    const dx=x-q.x,dz=z-q.z;
+    if(q.w!==undefined){
+      if(Math.abs(dx)>q.w+q.d+radius||Math.abs(dz)>q.w+q.d+radius)return false;
+      const lx=dx*q.c-dz*q.s,lz=dx*q.s+dz*q.c;
+      return Math.hypot(Math.max(0,Math.abs(lx)-q.w),Math.max(0,Math.abs(lz)-q.d))<radius;
+    }
+    const r=q.r+radius;
+    if(q.dx===undefined)return Math.abs(dx)<r&&Math.abs(dz)<r&&dx*dx+dz*dz<r*r;
+    if(Math.abs(dx)>Math.abs(q.dx)+r||Math.abs(dz)>Math.abs(q.dz)+r)return false;
+    return segmentDistance(dx,dz,-q.dx,-q.dz,q.dx,q.dz)<r;
+  }))return false;
   return !props || !(map.barriers??[]).some(([ax,az,bx,bz])=>segmentDistance(x,z,ax,az,bx,bz)<radius+.045);
 }
 

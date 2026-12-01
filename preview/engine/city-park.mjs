@@ -66,7 +66,73 @@ export function buildCityPark({model, exportGeometry = false}) {
   const smallLeafGeo = new T.IcosahedronGeometry(1, 0);
   const roundGeo = new T.CylinderGeometry(1, 1, 1, 12);
   const branchGeo = new T.CylinderGeometry(.65, 1, 1, 7);
-  const batchMaterial = new T.MeshStandardMaterial({roughness: .88});
+  const textures = new Map(), props = [];
+  const paint = {
+    wood: [.87, .14], leaf: [.77, .23], stone: [.91, .11],
+    gravel: [.97, .15], grass: [.92, .16], sand: [.93, .12],
+    asphalt: [.94, .08], metal: [.88, .07], water: [.31, .12], clean: [.88, 0],
+  };
+  function texture(style) {
+    if(style==='clean')return null;
+    if(textures.has(style))return textures.get(style);
+    const size=128, pixels=new Uint8Array(size*size*4);
+    const noise=(x,y)=>{const a=Math.sin(x*12.9898+y*78.233)*43758.5453;return a-Math.floor(a);};
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const u=x/size,v=y/size, grain=noise(x,y)-.5;
+      const streak=Math.sin(tau*(u*12+.14*Math.sin(tau*(v*2+u))));
+      const veins=Math.sin(tau*(u*4+v*7+.18*Math.cos(tau*v*4)));
+      let tone=.89;
+      if(style==='wood')tone=.86+.102*streak+.04*Math.sin(tau*(u*29+v*.08))+.07*grain;
+      if(style==='leaf'){
+        const rows=v*11, row=Math.floor(rows), column=u*10+row*.43;
+        const cx=column-Math.floor(column)-.5,cy=rows-row-.5;
+        const l=Math.hypot(cx*.86+cy*.26,cy*1.41), edge=Math.exp(-((l-.36)**2)*1400);
+        tone=.89+.09*Math.sin(row*1.8+Math.floor(column)*2.1)-.23*edge+.08*veins+.13*grain;
+      }
+      if(style==='water')tone=.86+.09*Math.sin(tau*(v*7+u*2+.22*Math.sin(tau*u*4)))+.045*veins;
+      if(style==='stone')tone=.88+.085*Math.sin(tau*(u*3+v*2))*Math.cos(tau*v*4)+.065*veins+.16*grain;
+      if(style==='grass')tone=.89+.095*streak+.09*grain+.05*veins;
+      if(style==='gravel'||style==='asphalt'||style==='sand')tone=.91+grain*(style==='asphalt'?.20:.27)+.05*veins;
+      if(style==='metal')tone=.93+.04*veins+.045*grain;
+      const index=(y*size+x)*4;
+      pixels[index]=pixels[index+1]=pixels[index+2]=Math.round(255*THREEClamp(tone));
+      pixels[index+3]=255;
+    }
+    const map=new T.DataTexture(pixels,size,size);
+    map.name=style;map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;
+    map.needsUpdate=true;textures.set(style,map);
+    return map;
+  }
+  function THREEClamp(value){return Math.max(0,Math.min(1,value))}
+  function surfaceStyle(parent,name,color,geo){
+    const role=parent.userData.role;
+    if(name==='Wateroppervlak'||name?.includes('Ondiep water'))return 'water';
+    if(name==='Asfalt')return 'asphalt';
+    if(name==='Zandbodem')return 'sand';
+    if(name?.includes('gazon')||name?.includes('Gazon')||name==='Grond onder het park')return 'grass';
+    if(role==='vegetation'&&(geo===leafGeo||geo===smallLeafGeo))return 'leaf';
+    if(color===palette.wood||color===0xaa724c)return 'wood';
+    if(color===palette.iron||color===0x9cb8c7)return 'metal';
+    if(role==='playground'&&geo===boxGeo)return 'sand';
+    if(role==='walkable'||role==='sports')return 'gravel';
+    return 'stone';
+  }
+  function mappedMaterial(style,color,vertexColors=false,side=T.FrontSide){
+    const [roughness,bumpScale]=paint[style],map=texture(style);
+    return new T.MeshStandardMaterial({color,map,bumpMap:style==='water'?null:map,
+      bumpScale,roughness,metalness:style==='metal'?.30:style==='water'?.11:0,vertexColors,side});
+  }
+  function surfaceUV(geo) {
+    const p=geo.attributes.position,uv=[];
+    for(let i=0;i<p.count;i++)uv.push(p.getX(i)*1.25,p.getZ(i)*1.25);
+    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  }
+  function boxCollider(pos,sx,sz,yaw) {
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    props.push({x:pos.x,z:pos.z,w:sx/2,d:sz/2,c,s});
+  }
   const batches = new Map();
   const stamp = new T.Object3D();
   const swatch = new T.Color();
@@ -79,9 +145,10 @@ export function buildCityPark({model, exportGeometry = false}) {
     model.add(g);
     return g;
   }
-  function material(color) {
-    if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({color, roughness: .91, side: T.DoubleSide}));
-    return materials.get(color);
+  function material(color,style='stone',vertexColors=false,side=T.DoubleSide) {
+    const key=[color,style,vertexColors,side].join(':');
+    if(!materials.has(key))materials.set(key,mappedMaterial(style,color,vertexColors,side));
+    return materials.get(key);
   }
   function mesh(parent, name, geometry, mat) {
     const object = new T.Mesh(geometry, mat);
@@ -96,8 +163,20 @@ export function buildCityPark({model, exportGeometry = false}) {
     if (quaternion) stamp.quaternion.copy(quaternion);
     else stamp.rotation.set(0, rotation, 0);
     stamp.updateMatrix();
-    const key = parent.id + ':' + geo.id + ':' + casts;
-    if (!batches.has(key)) batches.set(key, {parent, geo, casts, items: []});
+    const style=surfaceStyle(parent,null,color,geo);
+    const key = [parent.id,geo.id,casts,style].join(':');
+    if (!batches.has(key)) batches.set(key, {parent, geo, casts, style, items: []});
+    const role=parent.userData.role;
+    if(casts&&(role==='props'||role==='playground')){
+      if(geo===boxGeo&&pos.y-sy*.5<1.6)boxCollider(pos,sx,sz,rotation);
+      if(geo===roundGeo&&pos.y-sy*.5<1.6)props.push({x:pos.x,z:pos.z,r:sx});
+      if(geo===branchGeo&&sx>=.035){
+        const axis=new T.Vector3(0,sy/2,0).applyQuaternion(stamp.quaternion);
+        if(pos.y-Math.abs(axis.y)-sx<1.6)props.push({x:pos.x,z:pos.z,dx:axis.x,dz:axis.z,r:sx});
+      }
+    }
+    if(role==='vegetation'&&casts&&(geo===leafGeo||geo===smallLeafGeo)&&sx>.43)
+      props.push({x:pos.x,z:pos.z,r:sx*.65});
     batches.get(key).items.push([stamp.matrix.clone(), color]);
   }
   function box(parent, x, z, y, w, h, d, color, angle = 0, casts = true) {
@@ -120,7 +199,8 @@ export function buildCityPark({model, exportGeometry = false}) {
     const geo = new T.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, y, 0);
-    return mesh(parent, name, geo, material(color));
+    surfaceUV(geo);
+    return mesh(parent, name, geo, material(color,surfaceStyle(parent,name,color,geo)));
   }
   function strip(parent, name, line, width, y, color) {
     const v = [], ix = [];
@@ -139,7 +219,8 @@ export function buildCityPark({model, exportGeometry = false}) {
     geo.setAttribute('position', new T.Float32BufferAttribute(v, 3));
     geo.setIndex(ix);
     geo.computeVertexNormals();
-    return mesh(parent, name, geo, material(color));
+    surfaceUV(geo);
+    return mesh(parent, name, geo, material(color,surfaceStyle(parent,name,color,geo)));
   }
 
   const city = group('Straten, stoepen en parkgrens', 'street');
@@ -200,7 +281,7 @@ export function buildCityPark({model, exportGeometry = false}) {
   }
 
   const grassDetail=mergeGeometries(grassPieces);
-  const shadedDetail=new T.MeshStandardMaterial({vertexColors:true,roughness:.88,side:T.DoubleSide});
+  const shadedDetail=material(0xffffff,'grass',true);
   mesh(lawn,'Grasvariatie',grassDetail,shadedDetail);
   grassPieces.forEach(geo=>geo.dispose());
   function applyColor(geo, color) {
@@ -228,7 +309,9 @@ export function buildCityPark({model, exportGeometry = false}) {
   polygon(pond,'Ondiep water langs de oever',inset,.157,palette.shallows);
   const deep = pondOutline.map(([x,z]) => [1140+(x-1140)*.91,475+(z-475)*.935]);
   const surface = polygon(pond,'Wateroppervlak',deep,.161,palette.water);
-  surface.material = new T.MeshStandardMaterial({color:palette.water,roughness:.27,metalness:.18,side:T.DoubleSide});
+  const waterMap=surface.material.map.clone();
+  waterMap.needsUpdate=true;
+  surface.material.map=waterMap;
   for (let i=0;i<290;i++) {
     const x=vary(925,1375),z=vary(221,740);
     if (!wet(x,z) || distanceTo(x,z,pondOutline)<11) continue;
@@ -358,10 +441,12 @@ export function buildCityPark({model, exportGeometry = false}) {
   for(let i=0;i<11;i++) box(play,754,776+i*5,.99-i*.081,1.04,.08,.24,palette.wood);
   for(const x of [740,768]) pole(play,point(x,775,1.03),point(x,830,.13),.12,palette.wood);
   const slideA=point(774,754,1.17),slideB=point(837,815,.20);
-  const slide = mesh(play,'Glijbaan',new T.BoxGeometry(.78,.075,slideA.distanceTo(slideB)),material(0x9cb8c7));
+  const slide = mesh(play,'Glijbaan',new T.BoxGeometry(.78,.075,slideA.distanceTo(slideB)),material(0x9cb8c7,'metal'));
   slide.position.copy(slideA).lerp(slideB,.5);
   slide.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),slideB.clone().sub(slideA).normalize());
   slide.castShadow=true;
+  const slideOffset=slideB.clone().sub(slideA);
+  props.push({x:slide.position.x,z:slide.position.z,dx:slideOffset.x*.5,dz:slideOffset.z*.5,r:.385});
   for(const sign of [-1,1]) {
     const offset=new T.Vector3(.37*sign,.057,0).applyQuaternion(slide.quaternion);
     pole(play,slideA.clone().add(offset),slideB.clone().add(offset),.088,palette.iron);
@@ -458,9 +543,11 @@ export function buildCityPark({model, exportGeometry = false}) {
     if(rand()<.12) stone(plants,x+3,z,.14,r*.6);
   }
   for(const [x,z,rot] of [[334,368,-.55],[157,580,1.39],[355,599,0],[410,629,-.1],[860,550,1.2],[1102,177,-.42],[986,699,-.24],[1293,748,.45],[853,886,.08],[737,897,.1]]) {
-    box(furniture,x,z,.44,1.18,.08,.35,palette.wood,rot);
+    for(const offset of [-.12,0,.12]) {
+      box(furniture,x-Math.sin(rot)*offset/SCALE,z-Math.cos(rot)*offset/SCALE,.44,1.18,.075,.119,palette.wood,rot);
+    }
     const dx=Math.cos(rot), dz=-Math.sin(rot), backX=-dz*4,backZ=dx*4;
-    box(furniture,x+backX,z+backZ,.72,1.18,.23,.066,palette.wood,rot);
+    for(const y of [.64,.74,.84]) box(furniture,x+backX,z+backZ,y,1.18,.085,.065,palette.wood,rot);
     for (const sign of [-1,1]) {
       pole(furniture,point(x+dx*sign*10,z+dz*sign*10,.15),point(x+dx*sign*10,z+dz*sign*10,.45),.073,palette.iron);
     }
@@ -469,7 +556,23 @@ export function buildCityPark({model, exportGeometry = false}) {
   const lamp = buildHeritageLantern({model:template});
   const footX = template.getObjectByName('Gegoten voet').position.x;
   const lights = [];
-  const locations = [[706,149],[752,149],[608,947],[572,947],[906,431],[1408,504],[621,754],[403,629],[205,589],[392,310]];
+  const lampAnchors = [[706,149],[752,149],[608,947],[572,947],[906,431],[1408,504],[621,754],[403,629],[205,589],[392,310]];
+  const locations=[];
+  for(const [x,z] of lampAnchors){
+    let chosen=null,best=Infinity;
+    for(let oz=-68;oz<=68;oz+=2)for(let ox=-68;ox<=68;ox+=2){
+      const cost=ox*ox+oz*oz,px=x+ox,pz=z+oz;
+      if(cost>=best||!inside(px,pz,perimeter)||distanceTo(px,pz,perimeter)<18)continue;
+      if(protectedArea(px,pz)||onPath(px,pz,3)||!onPath(px,pz,19))continue;
+      if(locations.some(([lx,lz])=>Math.hypot(px-lx,pz-lz)<25))continue;
+      if(trees.some(([tx,tz])=>Math.hypot(px-tx,pz-tz)<15))continue;
+      const world=point(px,pz);
+      if(props.some(q=>Math.hypot(world.x-q.x,world.z-q.z)<(q.r??Math.max(q.w,q.d))+.17))continue;
+      chosen=[px,pz];best=cost;
+    }
+    if(chosen)locations.push(chosen);
+    else throw new Error('Geen vrije bermplek voor lantaarn '+x+','+z);
+  }
   locations.forEach(([x,z],i) => {
     const post = new T.Group();
     post.name = 'Rode lantaarnpaal ' + (i + 1);
@@ -562,13 +665,14 @@ export function buildCityPark({model, exportGeometry = false}) {
   }));
   model.userData.referenceMap.parkOutline = perimeter.map(([x,z])=>point(x,z).toArray());
   model.userData.referenceMap.trunks = trunks;
+  model.userData.referenceMap.props = props;
   model.userData.referenceMap.lampPosts = locations.map(([x,z])=>[point(x,z).x,point(x,z).z,.095]);
   model.userData.referenceMap.barriers = courtFence.map(([[ax,az],[bx,bz]])=>[point(ax,az).x,point(ax,az).z,point(bx,bz).x,point(bx,bz).z]);
   model.userData.referenceMap.obstacles = [
     {name:'Vijver', role:'water', outline:pondOutline.map(([x,z])=>point(x,z,.15).toArray())},
     {name:'Paviljoen', role:'solid', outline:rect(267,185,383,267).map(([x,z])=>point(x,z,.15).toArray())},
   ];
-  for(const {parent,geo,items,casts} of batches.values()) {
+  for(const {parent,geo,items,casts,style} of batches.values()) {
     if (exportGeometry) {
       // glTF instancing has no per-instance color in the Studio exporter.
       const pieces=items.map(([matrix,color])=>{
@@ -578,11 +682,11 @@ export function buildCityPark({model, exportGeometry = false}) {
       });
       const merged=mergeGeometries(pieces);
       pieces.forEach(piece=>piece.dispose());
-      const baked=mesh(parent,parent.name+' · details',merged,shadedDetail);
+      const baked=mesh(parent,parent.name+' · details',merged,material(0xffffff,style,true,T.FrontSide));
       baked.castShadow=casts;
       continue;
     }
-    const batch = new T.InstancedMesh(geo,batchMaterial,items.length);
+    const batch = new T.InstancedMesh(geo,material(0xffffff,style,false,T.FrontSide),items.length);
     batch.name = parent.name + ' · details';
     batch.castShadow=casts;
     batch.receiveShadow=true;
@@ -595,7 +699,36 @@ export function buildCityPark({model, exportGeometry = false}) {
   }
   if (exportGeometry) {
     for(const geometry of [boxGeo,rockGeo,leafGeo,smallLeafGeo,roundGeo,branchGeo]) geometry.dispose();
-    batchMaterial.dispose();
+
   }
-  return {setLanternsLit};
+  const insects = [];
+  if(!exportGeometry){
+    const life=group('Vlinders', 'wildlife');
+    const outline=new T.Shape();
+    outline.moveTo(0,0);
+    outline.bezierCurveTo(.019,.065,.083,.073,.072,.020);
+    outline.bezierCurveTo(.064,-.017,.026,-.036,0,0);
+    const geometry=new T.ShapeGeometry(outline,5);
+    const wings=[0xffb450,0xe9a3b4,0xf1edc4].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:.72}));
+    [[450,319],[781,675],[994,731]].forEach(([x,z],i)=>{
+      const actor=new T.Group();
+      const left=new T.Mesh(geometry,wings[i]),right=new T.Mesh(geometry,wings[i]);
+      right.scale.x=-1;
+      actor.add(left,right);life.add(actor);
+      actor.position.copy(point(x,z,.63));
+      insects.push({actor,left,right,home:actor.position.clone(),phase:i*2.7});
+    });
+  }
+  return {
+    setLanternsLit,
+    updateAtmosphere(time){
+      waterMap.offset.set((time*.027)%1,(time*.018)%1);
+      for(const {actor,left,right,home,phase} of insects){
+        const t=time*.78+phase, flutter=Math.sin(time*32+phase)*1.12;
+        actor.position.set(home.x+Math.cos(t)*.66,home.y+Math.sin(t*2.2)*.17,home.z+Math.sin(t)*.44);
+        actor.rotation.y=Math.atan2(-.66*Math.sin(t),.44*Math.cos(t));
+        left.rotation.y=flutter;right.rotation.y=-flutter;
+      }
+    },
+  };
 }

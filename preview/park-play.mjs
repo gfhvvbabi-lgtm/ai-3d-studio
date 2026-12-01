@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {buildFrogPlayer,HopCycle} from './engine/frog-hops.mjs?v=2';
-import {buildCityPark} from './engine/city-park.mjs?v=7';
-import {angleDelta,canOccupy,damp,groundHeight,slideMove} from './engine/park-motion.mjs?v=2';
+import {buildCityPark} from './engine/city-park.mjs?v=8';
+import {angleDelta,canOccupy,damp,groundHeight,slideMove} from './engine/park-motion.mjs?v=3';
 
 const $=id=>document.getElementById(id);
 const world=$('world'), overlay=$('overlay'), start=$('start'), help=$('help');
@@ -99,8 +99,8 @@ function shadowStamp(){
 
 async function game(){
   const scene=new T.Scene();
-  scene.background=new T.Color(0xa6cbd0);
-  scene.fog=new T.Fog(0xa6cbd0,25,79);
+  scene.background=new T.Color(0xb9d7dc);
+  scene.fog=new T.FogExp2(0xc9dcd2,.019);
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.09;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
@@ -121,13 +121,14 @@ async function game(){
     renderer.setSize(world.clientWidth,world.clientHeight,false);
   }
   resize();addEventListener('resize',resize);
-  const sun=new T.DirectionalLight(0xffedc9,2.85);
-  sun.position.set(-38,53,27);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+  const sun=new T.DirectionalLight(0xffe6be,2.65);
+  sun.position.set(-43,44,28);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
   Object.assign(sun.shadow.camera,{left:-48,right:48,top:48,bottom:-48,far:130});
   sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.029;
-  scene.add(sun,new T.HemisphereLight(0xe4f1ff,0x899579,1.47));
+  scene.add(sun,new T.HemisphereLight(0xdeefff,0x8c826a,1.54));
   const mapRoot=new T.Group();
-  scene.add(mapRoot);buildCityPark({model:mapRoot});
+  scene.add(mapRoot);
+  const park=buildCityPark({model:mapRoot});
   const map=mapRoot.userData.referenceMap;
   const frogActor=new T.Group();
   scene.add(frogActor);
@@ -181,7 +182,9 @@ async function game(){
     const raw=last?(now-last)*.001:0;
     const dt=Math.min(.05,raw);last=now;
     if(!paused){
-      time+=dt;cameraMoved=Math.max(0,cameraMoved-dt);
+      time+=dt;
+      if(!lowMotion)park.updateAtmosphere(time);
+      cameraMoved=Math.max(0,cameraMoved-dt);
       windowTime+=raw;if(raw>.031)slow+=raw;
       if(windowTime>3){
         if(slow/windowTime>.57&&pixelRatio>.80){pixelRatio=Math.max(.8,pixelRatio-.20);resize()}
