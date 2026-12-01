@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {buildHeritageLantern} from './heritage-lantern.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SCALE = .045;
@@ -146,7 +147,8 @@ export function buildCityPark({model, exportGeometry = false}) {
   const play = group('Speeltuin', 'playground');
   const pond = group('Vijver met oevers', 'water');
   const plants = group('Bomen, struiken en bloemen', 'vegetation');
-  const furniture = group('Banken, tafels en verlichting', 'props');
+  const furniture = group('Banken en tafels', 'props');
+  const lanterns = group('Rode lantaarnpalen', 'lighting');
   model.userData.referenceMap = {
     units: 'meters',
     north: '-Z',
@@ -419,11 +421,35 @@ export function buildCityPark({model, exportGeometry = false}) {
       pole(furniture,point(x+dx*sign*10,z+dz*sign*10,.15),point(x+dx*sign*10,z+dz*sign*10,.45),.073,palette.iron);
     }
   }
-  for(const [x,z] of [[706,149],[752,149],[608,947],[572,947],[906,431],[1408,504],[621,754],[403,629],[205,589],[392,310]]) {
-    pole(furniture,point(x,z,.14),point(x,z,2.01),.048,palette.iron);
-    disk(furniture,x,z,2,.119,.1,0xe4d5a3);
-    disk(furniture,x,z,2.08,.143,.05,palette.iron);
-  }
+  const template = new T.Group();
+  const lamp = buildHeritageLantern({model:template});
+  const footX = template.getObjectByName('Gegoten voet').position.x;
+  const lights = [];
+  const locations = [[706,149],[752,149],[608,947],[572,947],[906,431],[1408,504],[621,754],[403,629],[205,589],[392,310]];
+  locations.forEach(([x,z],i) => {
+    const post = new T.Group();
+    post.name = 'Rode lantaarnpaal ' + (i + 1);
+    post.position.copy(point(x,z,.14));
+    let closest = Infinity;
+    for (const route of routes) for (const [px,pz] of route.line) {
+      const distance = (px - x)**2 + (pz - z)**2;
+      if (distance < closest) {
+        closest = distance;
+        post.rotation.y = Math.atan2(pz - z, x - px);
+      }
+    }
+    const copy = template.clone();
+    copy.position.x = -footX * .68;
+    copy.scale.setScalar(.68);
+    lights.push(copy.getObjectByName('Warm licht'));
+    post.add(copy);
+    lanterns.add(post);
+  });
+  const setLanternsLit = lit => {
+    lamp.setLit(lit);
+    for (const light of lights) light.visible = lit;
+  };
+  setLanternsLit(false);
   for(const [x,z,rotation,color] of [[73,337,0,0xdce5e7],[62,532,0,0x4f7085],[1058,23,Math.PI/2,0xd4e0de],[1470,382,0,0x385c72],[1298,994,Math.PI/2,0x304a60],[1480,1093,0,0xd2d8d6]]) {
     const c=point(x,z);
     box(city,x,z,.23,.88,.33,1.99,color,rotation);
@@ -474,4 +500,5 @@ export function buildCityPark({model, exportGeometry = false}) {
     for(const geometry of [boxGeo,rockGeo,leafGeo,smallLeafGeo,roundGeo,branchGeo]) geometry.dispose();
     batchMaterial.dispose();
   }
+  return {setLanternsLit};
 }

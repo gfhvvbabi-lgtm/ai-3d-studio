@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=1';
+import {buildCityPark} from './engine/city-park.mjs?v=2';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -84,7 +84,7 @@ studioFloor.visible = false;
 scene.add(studioFloor);
 const grid=new T.GridHelper(30,30);grid.visible=false;scene.add(grid);
 const outline=new T.BoxHelper(new T.Object3D(),0x38bdf8);outline.visible=false;outline.material.depthTest=false;outline.renderOrder=999;scene.add(outline);
-let level, modeling;
+let level, modeling, cityPark;
 let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false,importing=false;
 let last, frameWindow = [], windowTime = 0, adaptive = new AdaptiveQuality();
 let benchmark, benchmarkRun, benchmarkBuildMs, contextLost = false;
@@ -100,6 +100,7 @@ const lightingPresets = {
 };
 
 function updateLighting() {
+  cityPark?.setLanternsLit(night);
   const lightMode = $('model-lighting').value;
   const preset = project === 'modeling' ? lightingPresets[lightMode] : project === 'oak' ? lightingPresets[$('oak-lighting').value] : null;
   const portrait = project === 'pose' || project === 'mushroom';
@@ -176,7 +177,7 @@ function dispose() {
   mixer = action = null;
   clips = [];
   cleanup?.();
-  cleanup = level = modeling = benchmark = benchmarkRun = null;
+  cleanup = level = modeling = benchmark = benchmarkRun = cityPark = null;
   scene.remove(model);
   disposeScene(model);
   lantern = null;
@@ -297,7 +298,7 @@ function load(id) {
   model.name = id;
   scene.add(model);
   if (id === 'stadspark') {
-    buildCityPark({model});
+    cityPark = buildCityPark({model});
   } else if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
   } else if (id === 'oak') {
@@ -589,7 +590,7 @@ async function exportGlbScene() {
     const exportRoot = new T.Group();
     exportRoot.name = model.name;
     try {
-      buildCityPark({model:exportRoot, exportGeometry:true});
+      buildCityPark({model:exportRoot, exportGeometry:true}).setLanternsLit(night);
       return await new GLTFExporter().parseAsync(exportRoot, {binary:true});
     } finally {
       disposeScene(exportRoot);
