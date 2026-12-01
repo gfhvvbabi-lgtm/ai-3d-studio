@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const key = 'ai-3d-studio.modeling.v1';
+import {createProjectLibrary} from './project-library.mjs';
 const shapes = {
   box: () => new T.BoxGeometry(),
   sphere: () => new T.SphereGeometry(0.5, 24, 16),
@@ -187,11 +187,23 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   let selected = -1;
   let rendered = [];
   let disposed = false;
+  let library;
+  let storageWarning = '';
   try {
-    const saved = localStorage.getItem(key);
-    if (saved) objects = parseModel(JSON.parse(saved));
+    library = createProjectLibrary(localStorage, parseModel);
+    objects = library.active().objects;
   } catch (error) {
-    say('Opgeslagen model openen mislukt: ' + error.message);
+    storageWarning = 'Lokale projecten openen mislukt. Download dit ontwerp om wijzigingen te bewaren. ' + error.message;
+  }
+
+  function syncProjects() {
+    const active = library?.activeInfo();
+    get('project-list').replaceChildren(...(library?.list() ?? []).map(project =>
+      new Option(project.name + ' · ' + project.count + ' objecten', project.id)));
+    get('project-list').value = active?.id ?? '';
+    get('project-name').value = active?.name ?? '';
+    get('project-actions').disabled = !library;
+    get('project-status').textContent = storageWarning;
   }
 
   function select(index) {
@@ -263,12 +275,58 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   }
 
   function save() {
+    if (!library) return false;
     try {
-      localStorage.setItem(key, JSON.stringify({version: 1, objects}));
+      library.save(objects);
+      storageWarning = '';
+      syncProjects();
+      return true;
     } catch (error) {
-      say('Automatisch opslaan mislukt: ' + error.message);
+      storageWarning = 'Automatisch opslaan mislukt. Download je ontwerp. ' + error.message;
+      get('project-status').textContent = storageWarning;
+      return false;
     }
   }
+
+  function changeProject(operation) {
+    if (!library || disposed || isBusy() || !save()) {
+      syncProjects();
+      return;
+    }
+    try {
+      operation();
+      objects = library.active().objects;
+      past.length = future.length = 0;
+      render(-1);
+      if (objects.length) frame();
+      syncProjects();
+    } catch (error) {
+      syncProjects();
+      say(error.message);
+    }
+  }
+
+  get('project-list').onchange = () => {
+    const id = get('project-list').value;
+    changeProject(() => library.open(id));
+  };
+  get('project-new').onclick = () => changeProject(() => library.create('Nieuw ontwerp'));
+  get('project-copy').onclick = () => changeProject(() =>
+    library.create(library.activeInfo().name.slice(0, 53) + ' kopie', structuredClone(objects)));
+  get('project-rename').onclick = () => {
+    if (!library || isBusy()) return;
+    const name = get('project-name').value;
+    if (!save()) return;
+    try {
+      library.rename(name);
+      syncProjects();
+    } catch (error) { say(error.message); }
+  };
+  get('project-delete').onclick = () => {
+    if (library && !isBusy() && window.confirm('Project “' + library.activeInfo().name + '” verwijderen?')) {
+      changeProject(() => library.remove());
+    }
+  };
 
   function edit(next, index) {
     if (disposed || isBusy()) return;
@@ -398,27 +456,32 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   get('undo').onclick = () => restore(past, future);
   get('redo').onclick = () => restore(future, past);
   get('save').onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify({version: 1, objects})], {type: 'application/json'}));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({version: 1, name: library?.activeInfo().name ?? "Modelproject", objects})], {type: 'application/json'}));
     const a = document.createElement('a');
     a.href = url;
     a.download = 'modelproject.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
-  get('open').onclick = () => get('file').click();
-  get('file').onchange = async () => {
-    const file = get('file').files[0];
-    get('file').value = '';
+  get('open').onclick = () => get('project-file').click();
+  get('project-file').onchange = async () => {
+    const file = get('project-file').files[0];
+    get('project-file').value = '';
     if (!file) return;
     try {
       if (file.size > 200000) throw new Error('Modelbestand is te groot');
-      const imported = parseModel(JSON.parse(await file.text()));
-      if (!disposed) edit(imported, -1);
+      const data = JSON.parse(await file.text());
+      const imported = parseModel(data);
+      const name = typeof data.name === 'string' && data.name.trim()
+        ? data.name.trim().slice(0, 60) : file.name.replace(/\.json$/i, '').slice(0,60) || 'Geïmporteerd ontwerp';
+      if (library) changeProject(() => library.create(name, imported));
+      else if (!disposed) edit(imported, -1);
     } catch (error) {
       if (!disposed) say(error.message);
     }
   };
 
+  syncProjects();
   panel.hidden = false;
   panel.open = true;
   return {
