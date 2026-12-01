@@ -15,7 +15,7 @@ const faceAxes = [
   [[0,0,1], [1,0,0], [0,1,0]], [[0,0,-1], [-1,0,0], [0,1,0]],
 ];
 
-function extrudedBox(depths) {
+function extrudedBox(depths, baseWidths, capWidths) {
   const positions = [], uvs = [], faces = [];
   const corners = [[-1,-1], [1,-1], [1,1], [-1,1]];
   for (const [face, [normal, u, v]] of faceAxes.entries()) {
@@ -28,8 +28,8 @@ function extrudedBox(depths) {
     };
     const outer = ring(0.5, 0.5);
     if (!depths[face]) { quad(...outer); continue; }
-    const base = ring(0.36, 0.5);
-    const cap = ring(0.36, 0.5 + depths[face]);
+    const base = ring((baseWidths?.[face] ?? 0.72) / 2, 0.5);
+    const cap = ring((capWidths?.[face] ?? 0.72) / 2, 0.5 + depths[face]);
     for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4;
       quad(outer[i], outer[j], base[j], base[i]);
@@ -46,7 +46,7 @@ function extrudedBox(depths) {
 }
 
 export function buildModelGeometry(object) {
-  if (object.extrusions?.some(Boolean)) return extrudedBox(object.extrusions);
+  if (object.extrusions?.some(Boolean)) return extrudedBox(object.extrusions, object.baseWidths, object.capWidths);
   return object.shape === 'box' && object.bevel > 0
     ? new RoundedBoxGeometry(1, 1, 1, 3, object.bevel)
     : shapes[object.shape]();
@@ -70,6 +70,32 @@ export function instanceOffsets(object) {
   return result;
 }
 
+const presets = {
+  steel: {color:'#a9b8cb', metalness:0.9, roughness:0.24, opacity:1},
+  concrete: {color:'#a7a5a0', metalness:0, roughness:0.91, opacity:1},
+  gold: {color:'#e4ae52', metalness:0.86, roughness:0.27, opacity:1},
+  plastic: {color:'#4085ca', metalness:0, roughness:0.32, opacity:1},
+  translucent: {color:'#80c9ed', metalness:0, roughness:0.2, opacity:0.38},
+};
+
+const templates = {
+  stairs: Array.from({length: 5}, (_, i) => ({
+    shape:'box', name:'Trede ' + (i + 1), color:'#a7a5a0', position:[0,(i+1)*0.15,i*0.55],
+    scale:[1.6,(i+1)*0.3,0.55], bevel:0.025,
+  })),
+  barrier: [
+    {shape:'box', name:'Balk', color:'#df802c', position:[0,0.85,0], scale:[3.2,0.45,0.3], bevel:0.08},
+    {shape:'box', name:'Poot links', color:'#475569', position:[-1.1,0.42,0], scale:[0.22,0.84,0.8]},
+    {shape:'box', name:'Poot rechts', color:'#475569', position:[1.1,0.42,0], scale:[0.22,0.84,0.8]},
+  ],
+  platform: [
+    {shape:'box', name:'Platform', color:'#448fc3', position:[0,0.65,0], scale:[2.6,0.22,2.1], bevel:0.08},
+    ...[-1,1].flatMap(x => [-1,1].map(z => ({
+      shape:'cylinder', name:'Steun', color:'#64748b', position:[x,0.3,z*0.75], scale:[0.3,0.6,0.3],
+    }))),
+  ],
+};
+
 const axes = ['x', 'y', 'z'];
 
 export function parseModel(data) {
@@ -81,6 +107,9 @@ export function parseModel(data) {
         (object.extrusions !== undefined && (object.shape !== 'box' || !Array.isArray(object.extrusions) ||
           object.extrusions.length !== 6 || !object.extrusions.every(depth => Number.isFinite(depth) && depth >= 0 && depth <= 20) ||
           (object.bevel > 0 && object.extrusions.some(Boolean)))) ||
+        !['baseWidths', 'capWidths'].every(field => object[field] === undefined ||
+          (object.shape === 'box' && Array.isArray(object[field]) && object[field].length === 6 &&
+          object[field].every(width => Number.isFinite(width) && width >= 0.1 && width <= 0.98))) ||
         (object.bevel !== undefined && (!Number.isFinite(object.bevel) || object.bevel < 0 ||
           object.bevel > 0.49 || (object.shape !== 'box' && object.bevel !== 0))) ||
         (object.array !== undefined && (!Number.isInteger(object.array) || object.array < 1 || object.array > 20)) ||
@@ -224,7 +253,10 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   };
   function updateDepth() {
     const object = objects[selected];
-    get('face-depth').value = object?.extrusions?.[Number(get('face').value)] ?? 0;
+    const face = Number(get('face').value);
+    get('face-depth').value = object?.extrusions?.[face] ?? 0;
+    get('face-base').value = object?.baseWidths?.[face] ?? 0.72;
+    get('face-cap').value = object?.capWidths?.[face] ?? 0.72;
   }
   get('face').onchange = updateDepth;
   get('extrude').onclick = () => {
@@ -237,10 +269,31 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
       return say('Gebruik een diepte van 0 tot 20.');
     }
     const extrusions = object.extrusions?.slice() ?? [0,0,0,0,0,0];
-    if (extrusions[face] === depth) return;
+    const baseWidth = get('face-base').valueAsNumber ?? 0.72;
+    const capWidth = get('face-cap').valueAsNumber ?? 0.72;
+    if (![baseWidth, capWidth].every(width => Number.isFinite(width) && width >= 0.1 && width <= 0.98)) {
+      return say('Gebruik vlakbreedtes van 0,10 tot 0,98.');
+    }
+    const baseWidths = object.baseWidths?.slice() ?? Array(6).fill(0.72);
+    const capWidths = object.capWidths?.slice() ?? Array(6).fill(0.72);
+    if (extrusions[face] === depth && baseWidths[face] === baseWidth && capWidths[face] === capWidth) return;
     extrusions[face] = depth;
-    edit(objects.map((item, index) => index === selected ? {...object, extrusions} : item), selected);
+    baseWidths[face] = baseWidth;
+    capWidths[face] = capWidth;
+    edit(objects.map((item, index) => index === selected ? {...object, extrusions, baseWidths, capWidths} : item), selected);
     say(depth ? 'Vlak uitgetrokken' : 'Uittrekking verwijderd');
+  };
+  get('use-preset').onclick = () => {
+    const preset = presets[get('preset').value];
+    if (!preset || !objects[selected]) return;
+    edit(objects.map((object, index) => index === selected ? {...object, ...preset} : object), selected);
+  };
+  get('add-template').onclick = () => {
+    const template = templates[get('template').value];
+    if (!template) return;
+    if (objects.length + template.length > 200) return say('Maximaal 200 objecten per modelproject');
+    const parts = template.map(object => ({...structuredClone(object), rotation:[0,0,0]}));
+    edit([...objects, ...parts], objects.length);
   };
   get('duplicate').onclick = () => {
     if (objects.length >= 200) return say('Maximaal 200 objecten per modelproject');
