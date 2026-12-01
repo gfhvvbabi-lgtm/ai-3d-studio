@@ -41,31 +41,33 @@ const neonLayout = [{"kind":"spawn","x":-4,"z":4,"turn":0},{"kind":"goal","x":5,
 const solid = new Set(['wall', 'block', 'gate']);
 const lit = new Set(['spawn', 'goal', 'checkpoint', 'coin', 'gate', 'hazard']);
 
-function decode(data) {
+function decode(data, props) {
   const project = Array.isArray(data) ? {version: 1, items: data, limit: 0} : data;
   if (project?.version !== 1 || !Array.isArray(project.items) || project.items.length > 120 ||
-      !project.items.every(valid) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
+      !project.items.every(item => valid(item, props)) ||
+      (props && project.items.filter(item => item.kind === "prop").length > props.max) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
     throw new Error('Ongeldig levelbestand');
   }
   return project;
 }
 
-function valid(item) {
-  return item && Object.hasOwn(palette, item.kind) &&
+function valid(item, props) {
+  return item && (Object.hasOwn(palette, item.kind) || (item.kind === 'prop' && props?.valid(item))) &&
     [item.x, item.z].every(value => Number.isInteger(value) && Math.abs(value) <= 5) &&
     Number.isInteger(item.turn) && item.turn >= 0 && item.turn < 4;
 }
 
-function read(key = storageKey, neon = false) {
+function read(key, fallbackKey, neon, props) {
   try {
-    return decode(JSON.parse(localStorage.getItem(key)));
+    return decode(JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(fallbackKey)), props);
   } catch {
     return {version: 1, items: structuredClone(neon ? neonLayout : starter), limit: neon ? 75 : 0};
   }
 }
 
-export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false}) {
-  const key = neon ? storageKey + '.neon' : storageKey;
+export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false, props}) {
+  const fallbackKey = neon ? storageKey + '.neon' : storageKey;
+  const key = props ? fallbackKey + '.props' : fallbackKey;
   const panel = document.getElementById('level-editor');
   const neonOption = new Option('NEON ESCAPE', 'neon');
   const templateSelect = panel.querySelector('#level-template');
@@ -88,7 +90,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   floor.receiveShadow = true;
   objects.name = 'Levelobjecten';
   model.add(floor, objects);
-  let {items, limit} = read(key, neon);
+  let {items, limit} = read(key, fallbackKey, neon, props);
   let selected = -1;
   const history = [];
   const pressed = new Map();
@@ -121,13 +123,23 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   function redraw() {
     for (const mesh of [...objects.children]) {
       objects.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+      if (mesh.userData.role === 'prop') props.dispose(mesh);
+      else {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
     }
     list.replaceChildren(new Option('Kies een object', '-1'));
     colliders.length = 0;
     timer.value = limit;
     for (const [index, item] of items.entries()) {
+      if (item.kind === 'prop') {
+        const prop = props.build(item);
+        objects.add(prop);
+        list.add(new Option(prop.name + ' · ' + item.x + ', ' + item.z, index));
+        if (item.solid) colliders.push(['prop', item.x, item.z, 0.45, 0.45]);
+        continue;
+      }
       const [label, w, h, d, baseColor] = palette[item.kind];
       const color = neon ? ({wall:0x536e9b,block:0x8e59b8,coin:0xffdc62,hazard:0xff184e,gate:0x00d9ff,goal:0x00ffca,spawn:0x00c98b,checkpoint:0xc084fc}[item.kind]) : baseColor;
       const geometry = item.kind === 'coin' ? new T.OctahedronGeometry(0.24) : new T.BoxGeometry(w, h, d);
@@ -299,22 +311,38 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     actions.disabled = selected < 0;
     highlight(objects.children[selected]);
   };
-  panel.querySelector('#level-add').onclick = () => {
-    const kind = panel.querySelector('#level-kind').value;
+  function placeItem(item) {
     if (items.length >= 120) return say('Dit level kan maximaal 120 objecten bevatten.');
     edit(() => {
-      if (kind === 'spawn') items = items.filter(item => item.kind !== 'spawn');
-      const free = (x, z) => !items.some(item => item.x === x && item.z === z);
+      if (item.kind === 'spawn') items = items.filter(existing => existing.kind !== 'spawn');
+      const free = (x, z) => !items.some(existing => existing.x === x && existing.z === z);
       const cells = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
       for (const x of cells) {
         const z = cells.find(value => free(x, value));
         if (z !== undefined) {
-          selected = items.push({kind, x, z, turn: 0}) - 1;
+          selected = items.push({...item, x, z, turn: 0}) - 1;
           return;
         }
       }
     });
-  };
+  }
+  panel.querySelector('#level-add').onclick = () => placeItem({kind:panel.querySelector('#level-kind').value});
+  const propPanel = panel.querySelector('#level-props');
+  if (propPanel) propPanel.hidden = !props;
+  if (props && propPanel) {
+    const picker = panel.querySelector('#level-prop-picker');
+    const add = panel.querySelector('#level-prop-add');
+    const designs = props.list();
+    picker.replaceChildren(...designs.map(design => new Option(design.name, design.id)));
+    add.disabled = !designs.length;
+    if (!designs.length) picker.add(new Option('Maak eerst een ontwerp met maximaal 80 onderdelen', ''));
+    add.onclick = () => {
+      if (items.filter(item => item.kind === 'prop').length >= props.max) return say('Maximaal ' + props.max + ' ontwerpen per level.');
+      const asset = props.snapshot(picker.value);
+      if (!asset) return say('Ontwerp niet beschikbaar.');
+      placeItem({kind:'prop', asset, solid:panel.querySelector('#level-prop-solid').checked});
+    };
+  }
   actions.onclick = event => {
     const action = event.target.dataset.edit;
     if (!action || selected < 0) return;
@@ -322,7 +350,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     const vector = vectors[action];
     if (vector) {
       const next = {...item, x: item.x + vector[0], z: item.z + vector[1]};
-      if (!valid(next)) return;
+      if (!valid(next, props)) return;
       if (items.some(other => other.x === next.x && other.z === next.z)) {
         return say('Dit vak is al bezet');
       }
@@ -371,8 +399,8 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     projectFile.value = '';
     if (!file || playing || isBusy()) return;
     try {
-      if (file.size > 100000) throw new Error('Levelbestand is te groot');
-      const project = decode(JSON.parse(await file.text()));
+      if (file.size > (props ? 800000 : 100000)) throw new Error('Levelbestand is te groot');
+      const project = decode(JSON.parse(await file.text()), props);
       if (disposed || playing || isBusy()) return;
       edit(() => {
         ({items, limit} = project);

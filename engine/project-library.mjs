@@ -47,6 +47,7 @@ export function createProjectLibrary(storage, parseModel) {
   }
   return {
     active() { return structuredClone(current()); },
+    get(id) { return structuredClone(library.projects.find(project => project.id === id)); },
     activeInfo() { const {id, name} = current(); return {id, name}; },
     list() { return library.projects.map(({id,name,objects}) => ({id,name,count:objects.length})); },
     save(objects) {
