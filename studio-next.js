@@ -14,6 +14,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
+import {buildModeling} from './engine/modeling.mjs';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -28,7 +29,7 @@ const sun=new T.DirectionalLight(0xffe6c6,2.4);sun.position.set(-9,12,8);sun.cas
 const rim=new T.DirectionalLight(0x75baff,2);rim.position.set(5,6,-5);rim.visible=false;scene.add(rim);
 const grid=new T.GridHelper(30,30);grid.visible=false;scene.add(grid);
 const outline=new T.BoxHelper(new T.Object3D(),0x38bdf8);outline.visible=false;outline.material.depthTest=false;outline.renderOrder=999;scene.add(outline);
-let level;
+let level, modeling;
 let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false,importing=false;
 let last, frameWindow = [], windowTime = 0, adaptive = new AdaptiveQuality();
 let benchmark, benchmarkRun, benchmarkBuildMs, contextLost = false;
@@ -56,7 +57,7 @@ function quality() {
 }
 
 function fit(obj,top=false){if(!obj)return;obj.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(obj);if(b.isEmpty())return;const center=b.getCenter(new T.Vector3()),radius=Math.max(.2,b.getBoundingSphere(new T.Sphere()).radius);const v=T.MathUtils.degToRad(camera.fov/2),h=Math.atan(Math.tan(v)*camera.aspect),d=radius/Math.sin(Math.min(v,h))*1.12;controls.target.copy(center);camera.position.copy(center).add(new T.Vector3(top?0:.65,top?1:.4,top?.001:1).normalize().multiplyScalar(d));controls.update()}
-function select(obj){selected=obj;outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
+function select(obj){modeling?.selected(obj);selected=obj;outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
 function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
@@ -66,7 +67,7 @@ function dispose() {
   mixer = action = null;
   clips = [];
   cleanup?.();
-  cleanup = level = benchmark = benchmarkRun = null;
+  cleanup = level = modeling = benchmark = benchmarkRun = null;
   scene.remove(model);
   disposeScene(model);
 }
@@ -74,7 +75,7 @@ function dispose() {
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
 function activateProject(id, label) {
-  grid.visible = id === 'test';
+  grid.visible = id === 'test' || id === 'modeling';
   $('benchmark').hidden = id !== 'benchmark';
   if (id === 'benchmark') $('benchmark').open = true;
   $('anim').replaceChildren(new Option('Stilstaan', 'none'), ...clips.map(
@@ -86,7 +87,11 @@ function activateProject(id, label) {
   updateLighting();
   controls.maxDistance = id === 'benchmark' ? 350 : 80;
   camera.far = id === 'benchmark' ? 500 : 150;
-  fit(model, id === 'neon');
+  if (id === 'modeling' && !model.children.length) {
+    camera.position.set(4, 3, 5);
+    controls.target.set(0, 0.5, 0);
+    controls.update();
+  } else fit(model, id === 'neon');
   camera.updateProjectionMatrix();
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
@@ -116,6 +121,10 @@ function load(id) {
       isBusy: () => importing || exporting,
     });
     cleanup = level.cleanup;
+  } else if (id === 'modeling') {
+    modeling = buildModeling({model, say, refresh: listParts, selectObject: select, frame: () => fit(model), isBusy: () => importing || exporting});
+    cleanup = modeling.cleanup;
+    modeling.render();
   } else if (id === 'benchmark') {
     const target = Number($('bench-size').value);
     const mode = $('bench-mode').value;
@@ -186,7 +195,7 @@ $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer)
 $('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['level','neon','robot','villa','test','garden','benchmark'].includes(requested) ? requested : 'robot';
+const initialProject = ['level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
