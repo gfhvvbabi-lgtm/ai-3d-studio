@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -17,7 +18,7 @@ const sun=new T.DirectionalLight(0xffe6c6,2.4);sun.position.set(-9,12,8);sun.cas
 const rim=new T.DirectionalLight(0x75baff,2);rim.position.set(5,6,-5);rim.visible=false;scene.add(rim);
 const grid=new T.GridHelper(30,30);grid.visible=false;scene.add(grid);
 const outline=new T.BoxHelper(new T.Object3D(),0x38bdf8);outline.visible=false;outline.material.depthTest=false;outline.renderOrder=999;scene.add(outline);
-let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false;
+let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false,importing=false;
 let last=performance.now(),sample=last,frames=0;
 function say(t){status.textContent=t}
 function updateLighting(){scene.background=new T.Color(cinema?0x101827:night?0x17243d:0x9db8c9);sun.intensity=cinema?3:night?.25:2.4;hemi.intensity=cinema?.65:night?.45:.85;rim.visible=cinema;scene.environmentIntensity=night&&!cinema?.15:project==='robot'?.8:.35;$('light').setAttribute('aria-pressed',String(night));$('cinema').setAttribute('aria-pressed',String(cinema))}
@@ -29,7 +30,84 @@ function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGr
 function dispose(){if(!model)return;select(null);mixer?.stopAllAction();mixer?.uncacheRoot(model);mixer=null;clips=[];action=null;cleanup?.();cleanup=null;const gs=new Set(),ms=new Set(),ts=new Set();model.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material)){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v)}});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose());scene.remove(model)}
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
-function load(id){if(exporting)return;dispose();project=id;model=new T.Group();model.name=id;scene.add(model);if(id==='villa')cleanup=buildVilla({model,scene,renderer});else if(id==='robot'){const result=buildRobot({model,scene,renderer});cleanup=result.cleanup;clips=result.clips;mixer=new T.AnimationMixer(model)}else{const mesh=new T.Mesh(new T.TorusKnotGeometry(1,.3,128,24),new T.MeshStandardMaterial({color:0x168fc1,metalness:.45,roughness:.25}));mesh.name='Torus';mesh.position.y=1.5;mesh.castShadow=true;model.add(mesh)}grid.visible=id==='test';$('anim').disabled=!clips.length;$('anim').value='none';syncAnim();listParts();updateLighting();fit(model);say(id==='robot'?'TITAN · tik op een onderdeel of gebruik Inspector':id==='villa'?'Villa · 3D-project':'Testobject · 3D-project')}
+function activateProject(id, label) {
+  grid.visible = id === 'test';
+  $('anim').replaceChildren(new Option('Stilstaan', 'none'), ...clips.map(
+    (clip, index) => new Option(clip.name || 'Animatie ' + (index + 1), index)
+  ));
+  $('anim').disabled = !clips.length;
+  syncAnim();
+  listParts();
+  updateLighting();
+  fit(model);
+  say(label);
+}
+
+function load(id) {
+  if (exporting || importing) return;
+  if (id === 'imported') {
+    $('project').value = project;
+    return;
+  }
+  dispose();
+  $('imported-project')?.remove();
+  project = id;
+  model = new T.Group();
+  model.name = id;
+  scene.add(model);
+  if (id === 'villa') {
+    cleanup = buildVilla({model, scene, renderer});
+  } else if (id === 'robot') {
+    const result = buildRobot({model, scene, renderer});
+    cleanup = result.cleanup;
+    clips = result.clips;
+    mixer = new T.AnimationMixer(model);
+  } else {
+    const mesh = new T.Mesh(new T.TorusKnotGeometry(1,.3,128,24), new T.MeshStandardMaterial({color:0x168fc1,metalness:.45,roughness:.25}));
+    mesh.name = 'Torus';
+    mesh.position.y = 1.5;
+    mesh.castShadow = true;
+    model.add(mesh);
+  }
+  activateProject(id, $('project').selectedOptions[0].textContent + ' · 3D-project');
+}
+
+const fileInput = $('model-file');
+$('import').onclick = () => fileInput.click();
+fileInput.onchange = async () => {
+  const file = fileInput.files[0];
+  fileInput.value = '';
+  if (!file || importing || exporting) return;
+  importing = true;
+  $('import').disabled = $('export').disabled = $('project').disabled = true;
+  try {
+    say('GLB openen…');
+    const data = await file.arrayBuffer();
+    if (data.byteLength < 12 || new DataView(data).getUint32(0, true) !== 0x46546c67) {
+      throw new Error('Kies een geldig .glb-bestand');
+    }
+    const result = await new GLTFLoader().parseAsync(data, '');
+    dispose();
+    project = 'imported';
+    model = result.scene;
+    model.name = file.name.replace(/\.glb$/i, '');
+    clips = result.animations;
+    if (clips.length) mixer = new T.AnimationMixer(model);
+    scene.add(model);
+    $('imported-project')?.remove();
+    const option = new Option(model.name, project, false, true);
+    option.id = 'imported-project';
+    $('project').add(option);
+    $('project').value = project;
+    activateProject(project, file.name + ' · geopend');
+  } catch (error) {
+    say('Importfout: ' + error.message);
+  } finally {
+    importing = false;
+    $('import').disabled = $('export').disabled = $('project').disabled = false;
+  }
+};
+
 $('part').onchange=()=>select(parts.find(o=>o.uuid===$('part').value));$('focus').onclick=()=>fit(selected);$('clear').onclick=()=>select(null);
 const ray=new T.Raycaster(),pointer=new T.Vector2(),touches=new Set();let tap=null;
 renderer.domElement.addEventListener('pointerdown',e=>{touches.add(e.pointerId);if(touches.size===1)tap={id:e.pointerId,x:e.clientX,y:e.clientY};else tap=null});
@@ -39,7 +117,7 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
-$('export').onclick=async()=>{if(exporting)return;exporting=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=project+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('export').disabled=false;$('project').disabled=false}};
+$('export').onclick=async()=>{if(exporting||importing)return;exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();load('robot');
 renderer.info.autoReset=false;
 renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.05);last=now;mixer?.update(dt);controls.update();if(selected)outline.update();renderer.info.reset();if(cinema&&composer){try{composer.render()}catch(e){cinema=false;updateLighting();say('Bloom uitgeschakeld: '+e.message);renderer.render(scene,camera)}}else renderer.render(scene,camera);frames++;if(now-sample>=500){const fps=frames*1000/(now-sample),i=renderer.info;$('fps').textContent=Math.round(fps)+' FPS';$('tri').textContent=i.render.triangles.toLocaleString('nl-BE')+' tris';$('draw').textContent=i.render.calls+' calls';$('mem').textContent=i.memory.geometries+' geo / '+i.memory.textures+' tex';frames=0;sample=now;if(action)syncAnim()}});
