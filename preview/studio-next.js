@@ -8,7 +8,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {buildLevel} from './level-v101.js';
+import {buildLevel} from './level-v101.js?v=worldkit1';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
 import {buildGardenGame} from './garden-game.js';
@@ -16,7 +16,8 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=projects1';
+import {levelProps} from './engine/level-props.mjs';
+import {buildModeling} from './engine/modeling.mjs?v=worldkit1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -211,7 +212,10 @@ function load(id) {
     const gardenCleanup=level.cleanup;
     cleanup=()=>{gardenCleanup();villaCleanup()};
   } else if (id === 'level' || id === 'neon') {
+    let props;
+    try { props = levelProps(localStorage); } catch (error) { console.warn('Projectbibliotheek niet beschikbaar', error); }
     level = buildLevel({
+      props,
       model, say, refresh: listParts, highlight: select, focusLevel: () => fit(model, true), neon: id === 'neon',
       isBusy: () => importing || exporting,
     });

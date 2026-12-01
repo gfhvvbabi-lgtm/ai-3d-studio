@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-import {createProjectLibrary} from './project-library.mjs';
+import {createProjectLibrary} from './project-library.mjs?v=worldkit1';
 const shapes = {
   box: () => new T.BoxGeometry(),
   sphere: () => new T.SphereGeometry(0.5, 24, 16),
@@ -178,6 +178,33 @@ export function parseModel(data) {
   return structuredClone(data.objects);
 }
 
+export function createModelMesh(object) {
+  const geometry = buildModelGeometry(object);
+  const material = modelMaterial(object);
+  const offsets = instanceOffsets(object);
+  const copies = offsets.length;
+  // Instanced transparent objects cannot sort their copies individually.
+  if (copies > 1 && material.transparent) material.forceSinglePass = true;
+  const mesh = copies > 1 ? new T.InstancedMesh(geometry, material, copies) : new T.Mesh(geometry, material);
+  if (mesh.isInstancedMesh) {
+    const transform = new T.Matrix4();
+    const axis = axes.indexOf(object.arrayAxis ?? 'x');
+    for (let i = 0; i < copies; i++) {
+      const offset = offsets[i];
+      mesh.setMatrixAt(i, transform.makeTranslation(axis === 0 ? offset : 0,
+        axis === 1 ? offset : 0, axis === 2 ? offset : 0));
+    }
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
+  }
+  mesh.name = object.name;
+  mesh.position.fromArray(object.position);
+  mesh.rotation.set(...object.rotation.map(T.MathUtils.degToRad));
+  mesh.scale.fromArray(object.scale);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
 export function buildModeling({model, say, refresh, selectObject, frame, isBusy}) {
   const panel = document.getElementById('modeling');
   const get = id => panel.querySelector('#model-' + id);
@@ -239,33 +266,8 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
-    const meshes = objects.map(object => {
-      const geometry = buildModelGeometry(object);
-      const material = modelMaterial(object);
-      const offsets = instanceOffsets(object);
-      const copies = offsets.length;
-      // Instanced transparent objects cannot sort their copies individually.
-      if (copies > 1 && material.transparent) material.forceSinglePass = true;
-      const mesh = copies > 1 ? new T.InstancedMesh(geometry, material, copies) : new T.Mesh(geometry, material);
-      if (mesh.isInstancedMesh) {
-        const transform = new T.Matrix4();
-        const axis = axes.indexOf(object.arrayAxis ?? 'x');
-        for (let i = 0; i < copies; i++) {
-          const offset = offsets[i];
-          mesh.setMatrixAt(i, transform.makeTranslation(axis === 0 ? offset : 0,
-            axis === 1 ? offset : 0, axis === 2 ? offset : 0));
-        }
-        mesh.computeBoundingBox();
-        mesh.computeBoundingSphere();
-      }
-      mesh.name = object.name;
-      mesh.position.fromArray(object.position);
-      mesh.rotation.set(...object.rotation.map(T.MathUtils.degToRad));
-      mesh.scale.fromArray(object.scale);
-      mesh.castShadow = mesh.receiveShadow = true;
-      model.add(mesh);
-      return mesh;
-    });
+    const meshes = objects.map(createModelMesh);
+    for (const mesh of meshes) model.add(mesh);
     rendered = meshes;
     refresh();
     refreshSearch();
