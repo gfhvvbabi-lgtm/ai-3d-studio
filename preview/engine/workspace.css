@@ -89,7 +89,7 @@ body.workspace-ready {
 .workspace-status {flex-shrink:0;background:#101827;border-top:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace-wide .workspace {grid-template-columns:minmax(0,1fr)}
 .workspace-wide .workspace-dock {display:none}
-@media (max-width: 760px) and (orientation:portrait) {
+@media (orientation:portrait) {
   .workspace {grid-template-columns:1fr;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr)}
   .workspace-wide .workspace {grid-template-rows:minmax(0,1fr)}
   .workspace-dock {border-inline-start:0;border-top:1px solid var(--border)}

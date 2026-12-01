@@ -53,7 +53,7 @@ function makeTabs(definitions, className, label) {
 export function mountWorkspace() {
   const style = element('link');
   style.rel = 'stylesheet';
-  style.href = new URL('./workspace.css?v=workspace1',import.meta.url);
+  style.href = new URL('./workspace.css?v=pose2',import.meta.url);
   document.head.append(style);
   const viewport=get('view');
   const controls=get('reset').parentElement;
