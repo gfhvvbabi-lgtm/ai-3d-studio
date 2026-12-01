@@ -6,7 +6,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {buildLevel} from './level.js';
+import {buildLevel} from './level.js?v=10';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');

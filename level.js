@@ -6,6 +6,9 @@ const palette = {
   block: ['Krat', 1, 1, 1, 0xa16207],
   spawn: ['Start', 0.6, 0.15, 0.6, 0x34d399],
   coin: ['Munt', 0.4, 0.4, 0.4, 0xfbbf24],
+  gate: ['Muntpoort', 1.8, 1.15, 0.3, 0x38bdf8],
+  hazard: ['Gevarenzone', 0.9, 0.08, 0.9, 0xfb526b],
+  checkpoint: ['Checkpoint', 0.8, 0.12, 0.8, 0xa78bfa],
   goal: ['Finish', 0.8, 0.15, 0.8, 0x38bdf8],
 };
 const starter = [
@@ -18,6 +21,34 @@ const starter = [
   {kind: 'block', x: -2, z: 1, turn: 0},
 ];
 
+const challenge = [
+  {kind: 'spawn', x: -4, z: 4, turn: 0},
+  {kind: 'coin', x: -4, z: -3, turn: 0},
+  {kind: 'checkpoint', x: -1, z: -2, turn: 0},
+  {kind: 'coin', x: 1, z: 3, turn: 0},
+  {kind: 'goal', x: 4, z: -4, turn: 0},
+  {kind: 'gate', x: 4, z: -2, turn: 0},
+  {kind: 'hazard', x: -4, z: 0, turn: 0},
+  {kind: 'hazard', x: 1, z: 1, turn: 0},
+  {kind: 'block', x: -2, z: 0, turn: 0},
+  {kind: 'wall', x: 3, z: -3, turn: 1},
+  {kind: 'wall', x: 3, z: -5, turn: 1},
+  {kind: 'wall', x: 5, z: -3, turn: 1},
+  {kind: 'wall', x: 5, z: -5, turn: 1},
+];
+const templates = {arena: starter, challenge, blank: starter.slice(0, 2)};
+const solid = new Set(['wall', 'block', 'gate']);
+const lit = new Set(['spawn', 'goal', 'checkpoint', 'coin', 'gate', 'hazard']);
+
+function decode(data) {
+  const project = Array.isArray(data) ? {version: 1, items: data, limit: 0} : data;
+  if (project?.version !== 1 || !Array.isArray(project.items) || project.items.length > 120 ||
+      !project.items.every(valid) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
+    throw new Error('Ongeldig levelbestand');
+  }
+  return project;
+}
+
 function valid(item) {
   return item && Object.hasOwn(palette, item.kind) &&
     [item.x, item.z].every(value => Number.isInteger(value) && Math.abs(value) <= 5) &&
@@ -26,10 +57,10 @@ function valid(item) {
 
 function read() {
   try {
-    const data = JSON.parse(localStorage.getItem(storageKey));
-    if (Array.isArray(data) && data.length <= 120 && data.every(valid)) return data;
-  } catch {}
-  return structuredClone(starter);
+    return decode(JSON.parse(localStorage.getItem(storageKey)));
+  } catch {
+    return {version: 1, items: structuredClone(starter), limit: 0};
+  }
 }
 
 export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy}) {
@@ -40,6 +71,10 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
   const controls = panel.querySelector('#level-controls');
   const playButton = panel.querySelector('#level-play');
   const undoButton = panel.querySelector('#level-undo');
+  const timer = panel.querySelector('#level-limit');
+  const template = panel.querySelector('#level-template');
+  const projectFile = panel.querySelector('#level-file');
+  const hud = panel.querySelector('#level-hud');
   const objects = new T.Group();
   const floor = new T.Mesh(new T.BoxGeometry(12, 0.2, 12), new T.MeshStandardMaterial({color: 0x26374d}));
   floor.name = 'Vloer';
@@ -47,7 +82,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
   floor.receiveShadow = true;
   objects.name = 'Levelobjecten';
   model.add(floor, objects);
-  let items = read();
+  let {items, limit} = read();
   let selected = -1;
   const history = [];
   const pressed = new Map();
@@ -55,9 +90,27 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
   const colliders = [];
   const player = new T.Mesh(new T.SphereGeometry(0.24, 16, 12), new T.MeshStandardMaterial({color: 0xf1f5f9}));
   player.name = 'Speeltest';
+  player.material.roughness = 0.28;
+  player.castShadow = true;
+  const tiles = new T.InstancedMesh(new T.BoxGeometry(0.98, 0.025, 0.98),
+    new T.MeshStandardMaterial({roughness: 0.83}), 121);
+  tiles.name = 'Vloertegels';
+  tiles.receiveShadow = true;
+  const matrix = new T.Matrix4();
+  const color = new T.Color();
+  for (let index = 0; index < tiles.count; index++) {
+    const x = index % 11, z = Math.floor(index / 11);
+    tiles.setMatrixAt(index, matrix.makeTranslation(x - 5, 0, z - 5));
+    tiles.setColorAt(index, color.setHex((x + z) % 2 ? 0x273b54 : 0x304760));
+  }
+  model.add(tiles);
   player.position.y = 0.24;
   let playing = false;
   let finished = false;
+  let animationTime = 0;
+  let respawn, elapsed, deaths, contactedHazard;
+  let disposed = false;
+  const coinCount = () => items.filter(item => item.kind === 'coin').length;
 
   function redraw() {
     for (const mesh of [...objects.children]) {
@@ -67,10 +120,15 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
     }
     list.replaceChildren(new Option('Kies een object', '-1'));
     colliders.length = 0;
+    timer.value = limit;
     for (const [index, item] of items.entries()) {
       const [label, w, h, d, color] = palette[item.kind];
       const geometry = item.kind === 'coin' ? new T.OctahedronGeometry(0.24) : new T.BoxGeometry(w, h, d);
-      const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({color}));
+      const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
+        color, emissive: lit.has(item.kind) ? color : 0,
+        emissiveIntensity: 0.32, metalness: item.kind === 'coin' ? 0.55 : 0.12,
+        roughness: item.kind === 'coin' ? 0.28 : 0.65,
+      }));
       mesh.name = label + ' ' + (index + 1);
       mesh.position.set(item.x, item.kind === 'coin' ? 0.42 : h / 2, item.z);
       mesh.rotation.y = item.turn * Math.PI / 2;
@@ -78,8 +136,8 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
       mesh.userData = {role: item.kind};
       objects.add(mesh);
       list.add(new Option(mesh.name + ' · ' + item.x + ', ' + item.z, index));
-      if (item.kind === 'wall' || item.kind === 'block') {
-        colliders.push([item.x, item.z, (item.turn % 2 ? d : w) / 2, (item.turn % 2 ? w : d) / 2]);
+      if (solid.has(item.kind)) {
+        colliders.push([item.kind, item.x, item.z, (item.turn % 2 ? d : w) / 2, (item.turn % 2 ? w : d) / 2]);
       }
     }
     list.value = selected;
@@ -91,7 +149,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
 
   function save() {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(items));
+      localStorage.setItem(storageKey, JSON.stringify({version: 1, items, limit}));
       say('Level opgeslagen op dit toestel');
     } catch {
       say('Opslag niet beschikbaar. Exporteer je level als GLB.');
@@ -101,7 +159,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
 
   function edit(change) {
     if (playing || isBusy()) return;
-    history.push(structuredClone(items));
+    history.push({items: structuredClone(items), limit});
     if (history.length > 30) history.shift();
     change();
     save();
@@ -112,7 +170,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
     pressed.clear();
     model.remove(player);
     objects.children.forEach(mesh => { mesh.visible = true; });
-    controls.hidden = true;
+    controls.hidden = hud.hidden = true;
     placement.hidden = false;
     playButton.textContent = 'Speeltest';
   }
@@ -127,11 +185,15 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
     playing = true;
     finished = false;
     grabbed.clear();
+    elapsed = deaths = 0;
+    respawn = spawn;
+    contactedHazard = null;
     player.position.x = spawn.x;
     player.position.z = spawn.z;
     model.add(player);
     placement.hidden = true;
-    controls.hidden = false;
+    controls.hidden = hud.hidden = false;
+    updateGates();
     playButton.textContent = 'Stop test';
     focusLevel();
     report();
@@ -147,13 +209,35 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
   const keyup = event => pressed.delete(event.key);
   const clear = () => pressed.clear();
 
+  function updateGates() {
+    items.forEach((item, index) => {
+      if (item.kind === 'gate') objects.children[index].visible = grabbed.size < coinCount();
+    });
+  }
+
   function report() {
-    const total = items.filter(item => item.kind === 'coin').length;
-    say('Munten ' + grabbed.size + '/' + total + ' · Ga naar de finish');
+    const seconds = limit ? Math.max(0, Math.ceil(limit - elapsed)) : Math.floor(elapsed);
+    const count = 'Munten ' + grabbed.size + '/' + coinCount();
+    const label = count + ' · ' + seconds + ' s · Resets ' + deaths;
+    if (hud.textContent !== label) hud.textContent = label;
   }
 
   function tick(dt) {
-    if (!playing || finished || !pressed.size) return;
+    animationTime += dt;
+    for (const mesh of objects.children) {
+      if (mesh.userData.role !== 'coin' || !mesh.visible) continue;
+      mesh.rotation.y += dt * 1.8;
+      mesh.position.y = 0.42 + Math.sin(animationTime * 2.4 + mesh.position.x) * 0.065;
+    }
+    if (!playing || finished) return;
+    elapsed += dt;
+    report();
+    if (limit && elapsed >= limit) {
+      finished = true;
+      say('Tijd voorbij. Stop en start de speeltest om opnieuw te proberen.');
+      return;
+    }
+    if (!pressed.size) return;
     let dx = 0, dz = 0;
     for (const direction of new Set(pressed.values())) {
       const [x, z] = vectors[direction];
@@ -162,16 +246,35 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
     }
     const length = Math.hypot(dx, dz) || 1;
     const canMove = (x, z) => Math.abs(x) <= 5.75 && Math.abs(z) <= 5.75 &&
-      !colliders.some(([cx, cz, w, d]) => Math.abs(x - cx) < w + 0.24 && Math.abs(z - cz) < d + 0.24);
+      !colliders.some(([kind, cx, cz, w, d]) =>
+        (kind !== 'gate' || grabbed.size < coinCount()) &&
+        Math.abs(x - cx) < w + 0.24 && Math.abs(z - cz) < d + 0.24);
     const x = player.position.x + dx / length * 3.4 * dt;
     if (canMove(x, player.position.z)) player.position.x = x;
     const z = player.position.z + dz / length * 3.4 * dt;
     if (canMove(player.position.x, z)) player.position.z = z;
     const near = item => Math.hypot(player.position.x - item.x, player.position.z - item.z) < 0.54;
+    const hazard = items.find(item => item.kind === 'hazard' && near(item));
+    if (hazard && hazard !== contactedHazard) {
+      contactedHazard = hazard;
+      player.position.x = respawn.x;
+      player.position.z = respawn.z;
+      deaths++;
+      report();
+      say('Terug naar je laatste checkpoint');
+      return;
+    }
+    contactedHazard = hazard;
+    const checkpoint = items.find(item => item.kind === 'checkpoint' && near(item));
+    if (checkpoint && checkpoint !== respawn) {
+      respawn = checkpoint;
+      say('Checkpoint actief');
+    }
     for (const [index, item] of items.entries()) {
       if (item.kind === 'coin' && !grabbed.has(index) && near(item)) {
         grabbed.add(index);
         objects.children[index].visible = false;
+        updateGates();
         report();
       }
     }
@@ -229,9 +332,46 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
   };
   undoButton.onclick = () => {
     if (!history.length || playing || isBusy()) return;
-    items = history.pop();
+    ({items, limit} = history.pop());
     selected = -1;
     save();
+  };
+  timer.onchange = () => {
+    const next = Math.min(600, Math.max(0, Math.round(Number(timer.value) || 0)));
+    if (next !== limit) edit(() => { limit = next; });
+    timer.value = limit;
+  };
+  panel.querySelector('#level-load-template').onclick = () => edit(() => {
+    items = structuredClone(templates[template.value]);
+    limit = template.value === 'challenge' ? 45 : 0;
+    selected = -1;
+  });
+  panel.querySelector('#level-save').onclick = () => {
+    if (playing || isBusy()) return;
+    const data = JSON.stringify({version: 1, items, limit}, null, 2);
+    const url = URL.createObjectURL(new Blob([data], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'gamelevel.studio.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  panel.querySelector('#level-open').onclick = () => projectFile.click();
+  projectFile.onchange = async () => {
+    const file = projectFile.files[0];
+    projectFile.value = '';
+    if (!file || playing || isBusy()) return;
+    try {
+      if (file.size > 100000) throw new Error('Levelbestand is te groot');
+      const project = decode(JSON.parse(await file.text()));
+      if (disposed || playing || isBusy()) return;
+      edit(() => {
+        ({items, limit} = project);
+        selected = -1;
+      });
+    } catch (error) {
+      if (!disposed) say('Openen mislukt: ' + error.message);
+    }
   };
   playButton.onclick = () => {
     if (isBusy()) return;
@@ -259,6 +399,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy})
     tick,
     get playing() { return playing; },
     cleanup() {
+      disposed = true;
       stop();
       panel.hidden = true;
       window.removeEventListener('keydown', keydown);
