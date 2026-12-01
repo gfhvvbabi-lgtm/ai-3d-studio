@@ -1,4 +1,4 @@
-import {buildMushroomScout} from './engine/mushroom-scout.mjs';
+import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
@@ -166,7 +166,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='mushroom'||project==='pose'||project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='pose'||project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -484,7 +484,13 @@ $('frog-closeup').onclick = () => {
   if (!['frog','pose','mushroom'].includes(project)) return;
   setTurntable(false);
   if (project === 'pose') fit(model.getObjectByName('Gezicht'),false,[-0.46,0.06,1]);
-  else if (project === 'mushroom') fit(model.getObjectByName('Gezicht'),false,[.25,.04,1]);
+  else if (project === 'mushroom') {
+    fit(model,false,[.25,.04,1]);
+    const offset = camera.position.clone().sub(controls.target).multiplyScalar(.49);
+    controls.target.set(0,2.14,.20);
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  }
   else fit(model.getObjectByName('Oog rechts'),false,[0.85,0.21,1]);
 };
 $('duck-motion').onclick = () => {

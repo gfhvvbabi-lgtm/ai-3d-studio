@@ -1,144 +1,123 @@
 import * as T from 'three';
+import {MarchingCubes} from 'three/addons/objects/MarchingCubes.js';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const resolution = 76;
+const centerY = 1.94;
+const extent = 2.12;
+const smooth = T.MathUtils.smoothstep;
+
+function oval(x, y, z, width, height, depth) {
+  return (Math.hypot(x/width, y/height, z/depth) - 1) * Math.min(width, height, depth);
+}
+
+function blend(a, b, radius) {
+  const overlap = Math.max(radius-Math.abs(a-b),0)/radius;
+  return Math.min(a,b) - .25*radius*overlap*overlap;
+}
+
+function silhouette(x, y, z) {
+  const side = Math.abs(x);
+  const brim = y - 2.92 - .15*z*z;
+  const dome = oval(x,brim,z,1.37-.19*brim,.82,.96-.11*brim);
+  const cheeks = oval(x,y-1.99,z-.23,.70,.54,.56);
+  const chin = oval(x,y-1.79,z-.29,.54,.33,.46);
+  const collar = oval(x,y-1.47,z-.10,.34,.30,.34);
+  const belly = oval(x,y-.88,z,.61,.66,.46);
+  const armX = side-.57, armY = y-1.12;
+  const arm = oval(.87*armX+.49*armY,-.49*armX+.87*armY,z-.04,.153,.44,.17);
+  const thumb = oval(side-.68,y-.86,z-.15,.088,.106,.10);
+  const ankle = oval(side-.31,y-.34,z,.22,.33,.23);
+  const boot = oval(side-.36,y-.205,z-.155-.2*(side-.36),.335,.197,.409);
+  const head = blend(cheeks,chin,.15);
+  const body = blend(blend(belly,collar,.16),blend(arm,thumb,.11),.14);
+  const foot = blend(ankle,boot,.14);
+  return blend(blend(dome,head,.085),blend(body,foot,.13),.089);
+}
+
+const palette = {
+  plum:0x592c56, rim:0xc7836e, apricot:0xffaf69, skin:0xffbc92,
+  cream:0xf1dfbc, teal:0x195d59, gold:0xffbf55, ink:0x241322,
+  cheek:0xe98e7a, light:0xfff0db, leather:0x805034, sole:0x38252b,
+};
+for (const name of Object.keys(palette)) palette[name] = new T.Color(palette[name]);
+
+function paint(color, x, y, z) {
+  const side = Math.abs(x);
+  if (y > 2.27 - .08*Math.max(0,side-.48) && (z < .45 || y > 2.38 || side > .62)) {
+    const v = Math.asin(T.MathUtils.clamp((y-2.92-.15*z*z)/.82,-1,1));
+    const u = Math.atan2(x/1.37,z/.96);
+    color.copy(palette.plum).lerp(palette.rim,1-smooth(v,-1.34,-.88));
+    for (const [longitude,latitude,radius] of [[0,.37,.31],[1.10,.19,.23],[-1.10,.19,.23],[2.28,.32,.22],[-2.28,.32,.22],[Math.PI,-.02,.18]]) {
+      const du = Math.atan2(Math.sin(u-longitude),Math.cos(u-longitude));
+      const dv = v-latitude;
+      const shape = Math.hypot(du/(.86-.48*dv),dv/1.13);
+      color.lerp(palette.apricot,1-smooth(shape,radius-.033,radius+.013));
+    }
+    return;
+  }
+  if (y > 1.48 || (side > .57 && y > .67 && y < 1.23)) {
+    color.copy(palette.skin);
+    if(z < .54 || y < 1.56) return;
+    const cheek = Math.hypot((side-.43)/.23,(y-1.89)/.116);
+    color.lerp(palette.cheek,.66*(1-smooth(cheek,.15,1)));
+    const smile = Math.abs(y-1.743-.057*(x/.173)**2);
+    color.lerp(palette.ink,(1-smooth(smile,.010,.025))*(1-smooth(side,.145,.186)));
+    const eye = Math.hypot((side-.255)/.114,(y-2.01)/.164);
+    color.lerp(palette.ink,1-smooth(eye,.87,1.08));
+    const glint = Math.hypot(x-Math.sign(x)*.255+.025,y-2.07);
+    color.lerp(palette.light,1-smooth(glint,.02,.045));
+    return;
+  }
+  if (y < .415) {
+    color.copy(palette.leather).lerp(palette.sole,1-smooth(y,.092,.13));
+    const band = .029 + .025*smooth(y,.19,.32);
+    if (y>.13 && z>.19) color.lerp(palette.teal,1-smooth(Math.abs(z-.225),band,band+.022));
+    return;
+  }
+  const edge = .29-.16*smooth(y,.72,1.5);
+  color.copy(palette.cream);
+  const wrap = z < .07 ? 1 : smooth(side,edge-.024,edge+.016);
+  color.lerp(palette.teal,wrap*smooth(y,.71,.76));
+  if (z>.07 && y>.72) color.lerp(palette.gold,(1-smooth(Math.abs(side-edge),.014,.042))*smooth(y,.72,.78));
+  if (z>.18) color.lerp(palette.gold,1-smooth(Math.abs(side-.31)+Math.abs(y-.62),.031,.066));
+}
 
 export function buildMushroomScout({model}) {
-  const material = (color, roughness, extra = {}) => new T.MeshStandardMaterial({color, roughness, ...extra});
-  const plum = material(0x592c56, .42);
-  const apricot = material(0xffaf69, .44);
-  const rim = material(0xce8464, .58);
-  const skin = material(0xffbc92, .62);
-  const cheek = material(0xee927d, .72);
-  const ink = material(0x201420, .3);
-  const highlight = material(0xfff0db, .35);
-  const cream = material(0xf1dfbc, .81);
-  const teal = material(0x195d59, .7, {side:T.DoubleSide});
-  const gold = material(0xffbf55, .46, {metalness:.22});
-  const leather = material(0x633825, .69);
-  const sole = material(0x34202a, .8);
-  const sphere = new T.SphereGeometry(1, 24, 18);
-
-  function group(parent, name) {
-    const part = new T.Group();
-    part.name = name;
-    parent.add(part);
-    return part;
-  }
-  function mesh(parent, name, geometry, surface) {
-    const object = new T.Mesh(geometry, surface);
-    object.name = name;
-    object.castShadow = true;
-    object.receiveShadow = true;
-    parent.add(object);
-    return object;
-  }
-  function oval(parent, name, surface, center, size) {
-    const object = mesh(parent, name, sphere, surface);
-    object.position.set(...center);
-    object.scale.set(...size);
-    return object;
-  }
-  function piping(parent, name, surface, points, width, closed = false) {
-    const path = new T.CatmullRomCurve3(points.map(point => new T.Vector3(...point)), closed);
-    return mesh(parent, name, new T.TubeGeometry(path, Math.max(12, points.length), width, 6, closed), surface);
-  }
-
-  const cap = group(model, 'Paddenstoelhoed');
-  const capGeometry = new T.SphereGeometry(1, 72, 48);
-  function capPoint(x, y, z) {
-    const bulge = 1 - .16*y;
-    return [1.38*x*bulge, 2.94 + .87*y + .17*Math.max(0,-y)*z*z, .93*z*bulge];
-  }
-  const capVertices = capGeometry.attributes.position;
-  for (let i=0; i<capVertices.count; i++) {
-    capVertices.setXYZ(i, ...capPoint(capVertices.getX(i), capVertices.getY(i), capVertices.getZ(i)));
-  }
-  capGeometry.computeVertexNormals();
-  mesh(cap,'Bol gevormde hoed',capGeometry,plum);
-  oval(cap,'Onderzijde',rim,[0,2.24,0],[.93,.155,.62]);
-  for (let i=0; i<24; i++) {
-    const angle = i*Math.PI/12;
-    const radial = (x,y) => [Math.cos(angle)*x,y,Math.sin(angle)*x*.68];
-    piping(cap,'Lamellen',plum,[radial(.6,2.129),radial(.75,2.148),radial(.88,2.19)],.009);
-  }
-  for (const [longitude, latitude, radius] of [[0,.35,.32],[.98,.12,.19],[-.98,.12,.19],[2.12,.32,.23],[-2.2,.43,.24],[3.14,-.15,.17]]) {
-    // Concentric rings let the inlay follow the curvature of the cap.
-    const positions = [], indices = [], steps = 48, rings = 10;
-    for (let ring=0; ring<=rings; ring++) {
-      for (let i=0; i<=steps; i++) {
-        const a = i*Math.PI*2/steps;
-        const r = ring/rings * radius;
-        const u = longitude + Math.cos(a)*r*(.8-.22*Math.sin(a));
-        const v = latitude + Math.sin(a)*r*1.17;
-        const [x,y,z] = capPoint(Math.sin(u)*Math.cos(v),Math.sin(v),Math.cos(u)*Math.cos(v));
-        positions.push(x+.018*Math.sin(u),y+.008*Math.sin(v),z+.018*Math.cos(u));
-        if (ring && i) {
-          const index = ring*(steps+1)+i;
-          indices.push(index-steps-2,index-1,index);
-          if (ring > 1) indices.push(index-steps-2,index,index-steps-1);
-        }
+  const material = new T.MeshStandardMaterial({vertexColors:true, roughness:.66});
+  const volume = new MarchingCubes(resolution,material,false,false,125000);
+  const step = 2*extent/resolution;
+  volume.isolation = .000377;
+  let index = 0;
+  for (let z=0;z<resolution;z++) {
+    for(let y=0;y<resolution;y++) {
+      for(let x=0;x<resolution;x++) {
+        volume.field[index++] = -silhouette(x*step-extent,y*step-extent+centerY,z*step-extent);
       }
     }
-    const geometry = new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    mesh(cap,'Abrikooskleurige druppel',geometry,apricot);
   }
+  volume.update();
+  const surface = new T.BufferGeometry();
+  surface.setAttribute('position',new T.BufferAttribute(volume.positionArray.slice(0,volume.count*3),3));
+  volume.geometry.dispose();
 
-  const face = group(model,'Gezicht');
-  oval(face,'Hoofd',skin,[0,1.955,.26],[.71,.56,.58]);
-  for (const side of [-1,1]) {
-    const eye = oval(face,'Oog',ink,[side*.265,2.025,.796],[.127,.18,.042]);
-    eye.rotation.y = side*.32;
-    oval(face,'Oogreflectie',highlight,[side*.265-.026,2.083,.836],[.031,.037,.009]).rotation.y = side*.32;
-    oval(face,'Wang',cheek,[side*.42,1.90,.714],[.09,.043,.018]).rotation.y = side*.63;
-    for (let i=0; i<3; i++) oval(face,'Sproet',rim,[side*(.376+.026*i),1.932+.008*(i%2),.753-.017*i],[.012,.011,.008]);
+  const geometry = mergeVertices(surface,1e-6);
+  surface.dispose();
+  geometry.scale(extent,extent,extent);
+  geometry.translate(0,centerY,0);
+  geometry.computeVertexNormals();
+  const points = geometry.attributes.position;
+  const colors = new Float32Array(points.count*3);
+  const color = new T.Color();
+  for(let i=0;i<points.count;i++) {
+    paint(color,points.getX(i),points.getY(i),points.getZ(i));
+    color.toArray(colors,3*i);
   }
-  const smile = [];
-  for (let i=0;i<=12;i++) {
-    const x = -.168 + .336*i/12;
-    const y = 1.807 + .058*(x/.168)**2;
-    smile.push([x,y,.26+.58*Math.sqrt(1-(x/.71)**2-((y-1.955)/.56)**2)+.005]);
-  }
-  piping(face,'Glimlach',ink,smile,.015);
-
-  const outfit = group(model,'Kleding');
-  oval(outfit,'Tuniek',cream,[0,.9,0],[.59,.67,.43]);
-  oval(outfit,'Kraag',skin,[0,1.42,.025],[.35,.27,.31]);
-  for (const side of [-1,1]) {
-    const front = (u,v) => {
-      const y = .81 + .69*v;
-      const theta = .34 + .29*(1-v) + u*(1.21 - .24*v);
-      const girth = .59*Math.sqrt(Math.max(.23,1-((y-.9)/.75)**2));
-      return [side*Math.sin(theta)*girth,y,.055+.45*Math.cos(theta)*girth/.59];
-    };
-    const vertices=[], indices=[];
-    for (let row=0;row<=16;row++) {
-      for (let col=0;col<=16;col++) {
-        vertices.push(...front(col/16,row/16));
-        const i = row*17+col;
-        if(row && col) indices.push(i-18,i-17,i,i-18,i,i-1);
-      }
-    }
-    const geometry = new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    mesh(outfit,'Gebogen vestpand',geometry,teal);
-    piping(outfit,'Goudbies',gold,Array.from({length:13},(_,i)=>front(0,i/12)),.022);
-    piping(outfit,'Zoom',gold,Array.from({length:13},(_,i)=>front(i/12,0)),.019);
-    const arm = group(model,side < 0 ? 'Linkerarm' : 'Rechterarm');
-    oval(arm,'Mouw',teal,[side*.525,1.29,.005],[.159,.24,.173]).rotation.z=side*.45;
-    oval(arm,'Onderarm',skin,[side*.645,1.045,.049],[.116,.245,.129]).rotation.z=side*.44;
-    oval(arm,'Hand',skin,[side*.735,.866,.095],[.119,.15,.123]).rotation.z=side*.28;
-    oval(arm,'Duim',skin,[side*.666,.89,.169],[.055,.084,.057]);
-    const shoe = group(model,side < 0 ? 'Linkerschoen' : 'Rechterschoen');
-    shoe.position.x = side*.34;
-    shoe.rotation.y = side*.26;
-    oval(shoe,'Zool',sole,[0,.075,.15],[.325,.075,.408]);
-    oval(shoe,'Schoenleer',leather,[0,.177,.15],[.314,.164,.401]);
-    oval(shoe,'Wreefband',teal,[0,.242,.11],[.277,.102,.107]);
-    oval(shoe,'Gesp',gold,[side*.09,.337,.11],[.068,.022,.061]);
-  }
-  const pin = [[.38,.755,.354],[.458,.685,.303],[.38,.622,.302],[.302,.685,.389]];
-  piping(outfit,'Ruitvormige broche',gold,pin,.016,true);
+  geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+  const mesh = new T.Mesh(geometry,material);
+  mesh.name = 'Spoorzoeker · doorlopende mesh';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  model.add(mesh);
+  return mesh;
 }
