@@ -137,7 +137,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
         const prop = props.build(item);
         objects.add(prop);
         list.add(new Option(prop.name + ' · ' + item.x + ', ' + item.z, index));
-        if (item.solid) colliders.push(['prop', item.x, item.z, 0.45, 0.45]);
+        if (item.solid) colliders.push(['prop', item.x, item.z, ...props.footprint(prop)]);
         continue;
       }
       const [label, w, h, d, baseColor] = palette[item.kind];
@@ -161,6 +161,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     }
     list.value = selected;
     actions.disabled = selected < 0;
+    syncPropSettings();
     undoButton.disabled = !history.length;
     refresh();
     highlight(objects.children[selected]);
@@ -198,6 +199,12 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     const spawn = items.find(item => item.kind === 'spawn');
     if (!spawn || !items.some(item => item.kind === 'goal')) {
       say('Plaats een startpunt en een finish voor je speeltest.');
+      return;
+    }
+    const blocked = item => colliders.some(([kind, x, z, w, d]) => kind === 'prop' &&
+      Math.abs(item.x - x) < w + 0.24 && Math.abs(item.z - z) < d + 0.24);
+    if (blocked(spawn) || items.filter(item => item.kind === 'goal').every(blocked)) {
+      say('Een ontwerp blokkeert de start of alle finishes. Verplaats het ontwerp of zet botsingen uit.');
       return;
     }
     highlight(null);
@@ -309,8 +316,30 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   list.onchange = () => {
     selected = Number(list.value);
     actions.disabled = selected < 0;
+    syncPropSettings();
     highlight(objects.children[selected]);
   };
+  const settings = panel.querySelector('#level-prop-settings');
+  function syncPropSettings() {
+    if (!settings) return;
+    const item = items[selected];
+    settings.hidden = item?.kind !== 'prop';
+    if (settings.hidden) return;
+    panel.querySelector('#level-prop-scale').value = item.scale ?? 1;
+    panel.querySelector('#level-prop-collision').checked = item.solid;
+  }
+  if (settings) panel.querySelector('#level-prop-apply').onclick = () => {
+    const item = items[selected];
+    if (item?.kind !== 'prop') return;
+    const scale = panel.querySelector('#level-prop-scale').valueAsNumber;
+    const solid = panel.querySelector('#level-prop-collision').checked;
+    if (!Number.isFinite(scale) || scale < 0.25 || scale > 2.5) {
+      return say('Kies een grootte van 0,25× tot 2,5×.');
+    }
+    if (scale === (item.scale ?? 1) && solid === item.solid) return;
+    edit(() => { items[selected] = {...item, scale, solid}; });
+  };
+
   function placeItem(item) {
     if (items.length >= 120) return say('Dit level kan maximaal 120 objecten bevatten.');
     edit(() => {
