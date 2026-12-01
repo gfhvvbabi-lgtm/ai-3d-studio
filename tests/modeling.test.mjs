@@ -36,8 +36,8 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   const position = extended.attributes.position;
   const cap = Array.from({length:position.count}, (_, i) => i).filter(i => position.getY(i) === 1.75);
   assert.ok(cap.every(i => Math.abs(position.getX(i)) < 0.21));
-  assert.equal([...storage.values()].map(JSON.parse)[0].objects[0].capWidths[2], 0.4);
-  assert.equal([...storage.values()].map(JSON.parse)[0].objects[0].extrusions[2], 1.25);
+  assert.equal([...storage.values()].map(JSON.parse)[0].projects[0].objects[0].capWidths[2], 0.4);
+  assert.equal([...storage.values()].map(JSON.parse)[0].projects[0].objects[0].extrusions[2], 1.25);
   element('#model-undo').onclick();
   assert.equal(model.children[0].geometry.type, 'BoxGeometry');
   workspace.selected(model.children[0]);
@@ -103,8 +103,8 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   assert.equal(model.children.filter(mesh => mesh.name.startsWith('Rotorring')).length, 4);
   const rotor = model.children.find(mesh => mesh.name.startsWith('Rotorring'));
   assert.equal(rotor.rotation.x, Math.PI / 2);
-  const savedDrone = JSON.parse([...storage.values()][0]);
-  assert.equal(parseModel(savedDrone).length, 34);
+  const savedDrone = JSON.parse([...storage.values()][0]).projects[0];
+  assert.equal(parseModel({version:1, objects:savedDrone.objects}).length, 34);
   element('#model-undo').onclick();
   assert.equal(model.children.length, 2);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);

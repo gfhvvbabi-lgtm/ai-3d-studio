@@ -16,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=lightkit1';
+import {buildModeling} from './engine/modeling.mjs?v=projects1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
