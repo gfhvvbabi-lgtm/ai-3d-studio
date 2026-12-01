@@ -21,7 +21,7 @@ export function canOccupy(map,x,z,radius, props=true) {
   if(x < -32.9+radius || x > 33.65-radius || z < -23.6+radius || z > 26.3-radius) return false;
   if(map.obstacles.some(o=>(props||o.role==='solid')&&contains(x,z,o.outline,radius))) return false;
   const clearance=props?0:.18;
-  for(const disks of [map.trunks??[],map.lampPosts??[]]) {
+  for(const disks of [map.trunks??[],map.lampPosts??[],map.characters??[]]) {
     if(disks.some(([cx,cz,r])=>Math.hypot(x-cx,z-cz)<r+radius+clearance)) return false;
   }
   return !props || !(map.barriers??[]).some(([ax,az,bx,bz])=>segmentDistance(x,z,ax,az,bx,bz)<radius+.045);

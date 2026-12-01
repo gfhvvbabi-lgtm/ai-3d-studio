@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {buildCrossedArmsCharacter} from './crossed-arms-character.mjs?v=pose3';
 import {buildHyperGT} from './hyper-gt.mjs?v=park1';
 import {buildOak} from './oak.mjs?v=park2';
 import {buildHeritageLantern} from './heritage-lantern.mjs';
@@ -544,6 +545,16 @@ export function buildCityPark({model, exportGeometry = false}) {
   unusedPaint.forEach(mat=>mat.dispose());
 
   // Keep the outlines available for later use by a game controller.
+  const visitors = group('Parkbezoekers', 'characters');
+  const girl = buildCrossedArmsCharacter({model:visitors});
+  girl.name = 'Boos meisje';
+  const girlBounds = new T.Box3().setFromObject(girl,true);
+  const girlScale = 1.53/(girlBounds.max.y-girlBounds.min.y);
+  girl.scale.setScalar(girlScale);
+  girl.rotation.y = Math.PI+.17;
+  girl.position.copy(point(744,207,.146-girlBounds.min.y*girlScale));
+  model.userData.referenceMap.characters = [[girl.position.x,girl.position.z,.23]];
+
   model.userData.referenceMap.walkable = routes.map(route=>({
     name:route.name,
     width:route.width*SCALE,

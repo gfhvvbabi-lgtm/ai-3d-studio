@@ -1,7 +1,7 @@
 import * as T from 'three';
-import {buildFrogPlayer,HopCycle} from './engine/frog-hops.mjs?v=1';
-import {buildCityPark} from './engine/city-park.mjs?v=6';
-import {angleDelta,canOccupy,damp,groundHeight,slideMove} from './engine/park-motion.mjs';
+import {buildFrogPlayer,HopCycle} from './engine/frog-hops.mjs?v=2';
+import {buildCityPark} from './engine/city-park.mjs?v=7';
+import {angleDelta,canOccupy,damp,groundHeight,slideMove} from './engine/park-motion.mjs?v=2';
 
 const $=id=>document.getElementById(id);
 const world=$('world'), overlay=$('overlay'), start=$('start'), help=$('help');
@@ -10,7 +10,7 @@ const keys=new Set();
 const joy=new T.Vector2(), drag=new T.Vector2();
 let stickId=null, viewId=null, cameraMoved=0, jumpQueued=false;
 let paused=true, ready=false, began=false;
-let yaw=Math.PI, pitch=.37, zoom=1.48;
+let yaw=Math.PI, pitch=.24, zoom=.88;
 const lowMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fallbackKeys='WASD of pijltjes voor kleine sprongen · Spatie voor een grote sprong';
 
@@ -82,7 +82,7 @@ world.addEventListener('pointermove',e=>{
 for(const type of ['pointerup','pointercancel','lostpointercapture'])world.addEventListener(type,e=>{if(e.pointerId===viewId)viewId=null});
 world.addEventListener('wheel',e=>{
   if(paused)return;
-  e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.0018,.85,2.3);
+  e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.0018,.56,1.65);
 },{passive:false});
 
 function shadowStamp(){
@@ -92,7 +92,7 @@ function shadowStamp(){
     data[(y*size+x)*4+3]=Math.round(100*Math.max(0,1-r)**1.6);
   }
   const texture=new T.DataTexture(data,size,size);texture.needsUpdate=true;texture.magFilter=T.LinearFilter;
-  const mesh=new T.Mesh(new T.PlaneGeometry(.61,.55),new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
+  const mesh=new T.Mesh(new T.PlaneGeometry(.142,.125),new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
   mesh.rotation.x=-Math.PI/2;mesh.renderOrder=1;return mesh;
 }
 
@@ -136,12 +136,12 @@ async function game(){
   const floorAtSpawn=groundHeight(map,spawn[0],spawn[2]+.82);
   actor.position.set(spawn[0],floorAtSpawn,spawn[2]+.82);
   const shadow=shadowStamp();scene.add(shadow);
-  const desired=new T.Vector2(),target=actor.position.clone().add(new T.Vector3(0,.29,0));
+  const desired=new T.Vector2(),target=actor.position.clone().add(new T.Vector3(0,.096,0));
   const cameraVector=new T.Vector3(), subject=new T.Vector3(), cameraPosition=new T.Vector3(), ahead=new T.Vector3();
   const hop=new HopCycle();
   let floor=floorAtSpawn,heading=0,time=0,jumpBuffer=0;
   let last=0, slow=0,windowTime=0,distance=zoom;
-  $('center').onclick=()=>{yaw+=angleDelta(yaw,heading+Math.PI);pitch=.37;cameraMoved=0};
+  $('center').onclick=()=>{yaw+=angleDelta(yaw,heading+Math.PI);pitch=.24;cameraMoved=0};
   ready=true;setPaused(true);
   function render(now){
     requestAnimationFrame(render);
@@ -176,7 +176,7 @@ async function game(){
       }
       hop.update(dt);
       const hops=Math.max(1,Math.ceil(hop.distance/.04));
-      for(let i=0;i<hops;i++) slideMove(map,actor.position,Math.sin(hop.heading)*hop.distance/hops,Math.cos(hop.heading)*hop.distance/hops,.13);
+      for(let i=0;i<hops;i++) slideMove(map,actor.position,Math.sin(hop.heading)*hop.distance/hops,Math.cos(hop.heading)*hop.distance/hops,.034);
       floor=damp(floor,groundHeight(map,actor.position.x,actor.position.z),20,dt);
       actor.position.y=floor+hop.height;
       actor.rotation.y=heading;
@@ -185,18 +185,18 @@ async function game(){
         yaw+=angleDelta(yaw,heading+Math.PI)*(1-Math.exp(-.60*dt));
       }
     }
-    shadow.position.set(actor.position.x,floor+.026,actor.position.z);
+    shadow.position.set(actor.position.x,floor+.022,actor.position.z);
     shadow.material.opacity=1-Math.min(.67,hop.height*1.1);
     shadow.scale.setScalar(1+hop.height*.70);
-    subject.copy(actor.position);subject.y=floor+.27+hop.height*(lowMotion?.22:.47);
+    subject.copy(actor.position);subject.y=floor+.092+hop.height*(lowMotion?.22:.47);
     ahead.set(Math.sin(heading),0,Math.cos(heading));
-    subject.addScaledVector(ahead,.19);
+    subject.addScaledVector(ahead,.09);
     target.lerp(subject,raw?1-Math.exp(-12*dt):1);
     cameraVector.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
     let clear=zoom;
-    for(let d=.28;d<zoom;d+=.065){
+    for(let d=.16;d<zoom;d+=.065){
       const x=target.x+cameraVector.x*d,z=target.z+cameraVector.z*d;
-      if(!canOccupy(map,x,z,.085,false)){clear=Math.max(.32,d-.095);break}
+      if(!canOccupy(map,x,z,.085,false)){clear=Math.max(.20,d-.075);break}
     }
     distance=damp(distance,clear,clear<distance?20:6,dt);
     cameraPosition.copy(target).addScaledVector(cameraVector,distance);camera.position.copy(cameraPosition);

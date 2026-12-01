@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=6';
+import {buildCityPark} from './engine/city-park.mjs?v=7';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';

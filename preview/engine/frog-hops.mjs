@@ -5,7 +5,7 @@ const mix=(from,to,t)=>from+(to-from)*t;
 const ease=t=>t*t*(3-2*t);
 const clamp=t=>Math.max(0,Math.min(1,t));
 
-export const FROG_SCALE=.19;
+export const FROG_SCALE=.041;
 export class HopCycle {
   constructor() {
     this.phase='idle';this.time=0;this.height=0;this.distance=0;this.heading=0;this.strong=false;
@@ -14,9 +14,9 @@ export class HopCycle {
   begin(strength,heading,leap){
     this.strong=leap;
     this.heading=heading;
-    this.flightTime=leap?.68:mix(.34,.48,strength);
-    this.apex=leap?.54:mix(.065,.19,strength);
-    this.range=leap?mix(.38,1.73,strength):mix(.23,1.02,strength);
+    this.flightTime=leap?.54:mix(.29,.39,strength);
+    this.apex=leap?.29:mix(.030,.096,strength);
+    this.range=leap?mix(.23,1.06,strength):mix(.11,.57,strength);
     this.phase='load';this.time=0;this.duration=leap?.139:.103;
   }
   update(dt) {
