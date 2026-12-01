@@ -6,6 +6,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {buildLevel} from './level.js';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');
@@ -18,6 +19,7 @@ const sun=new T.DirectionalLight(0xffe6c6,2.4);sun.position.set(-9,12,8);sun.cas
 const rim=new T.DirectionalLight(0x75baff,2);rim.position.set(5,6,-5);rim.visible=false;scene.add(rim);
 const grid=new T.GridHelper(30,30);grid.visible=false;scene.add(grid);
 const outline=new T.BoxHelper(new T.Object3D(),0x38bdf8);outline.visible=false;outline.material.depthTest=false;outline.renderOrder=999;scene.add(outline);
+let level;
 let model,cleanup,project,mixer,clips=[],action,selected,parts=[],composer,bloom,night=false,cinema=false,exporting=false,importing=false;
 let last=performance.now(),sample=last,frames=0;
 function say(t){status.textContent=t}
@@ -26,8 +28,8 @@ function resize(){const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientH
 function quality(){const [ratio,shadow]=({low:[1,512],medium:[1.25,1024],high:[1.75,2048],ultra:[2,4096]})[$('quality').value];renderer.setPixelRatio(Math.min(devicePixelRatio,ratio));renderer.shadowMap.enabled=$('quality').value!=='low';sun.shadow.map?.dispose();sun.shadow.map=null;const size=Math.min(shadow,renderer.capabilities.maxTextureSize);sun.shadow.mapSize.set(size,size);resize()}
 function fit(obj,top=false){if(!obj)return;obj.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(obj);if(b.isEmpty())return;const center=b.getCenter(new T.Vector3()),radius=Math.max(.2,b.getBoundingSphere(new T.Sphere()).radius);const v=T.MathUtils.degToRad(camera.fov/2),h=Math.atan(Math.tan(v)*camera.aspect),d=radius/Math.sin(Math.min(v,h))*1.12;controls.target.copy(center);camera.position.copy(center).add(new T.Vector3(top?0:.65,top?1:.4,top?.001:1).normalize().multiplyScalar(d));controls.update()}
 function select(obj){selected=obj;outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
-function dispose(){if(!model)return;select(null);mixer?.stopAllAction();mixer?.uncacheRoot(model);mixer=null;clips=[];action=null;cleanup?.();cleanup=null;const gs=new Set(),ms=new Set(),ts=new Set();model.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material)){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v)}});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose());scene.remove(model)}
+function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if(project==='level'){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function dispose(){if(!model)return;select(null);mixer?.stopAllAction();mixer?.uncacheRoot(model);mixer=null;clips=[];action=null;cleanup?.();cleanup=null;level=null;const gs=new Set(),ms=new Set(),ts=new Set();model.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material)){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v)}});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose());scene.remove(model)}
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
 function activateProject(id, label) {
@@ -57,6 +59,12 @@ function load(id) {
   scene.add(model);
   if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer});
+  } else if (id === 'level') {
+    level = buildLevel({
+      model, say, refresh: listParts, highlight: select, focusLevel: () => fit(model, true),
+      isBusy: () => importing || exporting,
+    });
+    cleanup = level.cleanup;
   } else if (id === 'robot') {
     const result = buildRobot({model, scene, renderer});
     cleanup = result.cleanup;
@@ -117,9 +125,12 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
-$('export').onclick=async()=>{if(exporting||importing)return;exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
-new ResizeObserver(resize).observe(view);quality();load('robot');
+$('export').onclick=async()=>{if(exporting||importing)return;if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
+new ResizeObserver(resize).observe(view);quality();
+const initialProject = new URLSearchParams(location.search).get('project') === 'level' ? 'level' : 'robot';
+$('project').value = initialProject;
+load(initialProject);
 renderer.info.autoReset=false;
-renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.05);last=now;mixer?.update(dt);controls.update();if(selected)outline.update();renderer.info.reset();if(cinema&&composer){try{composer.render()}catch(e){cinema=false;updateLighting();say('Bloom uitgeschakeld: '+e.message);renderer.render(scene,camera)}}else renderer.render(scene,camera);frames++;if(now-sample>=500){const fps=frames*1000/(now-sample),i=renderer.info;$('fps').textContent=Math.round(fps)+' FPS';$('tri').textContent=i.render.triangles.toLocaleString('nl-BE')+' tris';$('draw').textContent=i.render.calls+' calls';$('mem').textContent=i.memory.geometries+' geo / '+i.memory.textures+' tex';frames=0;sample=now;if(action)syncAnim()}});
+renderer.setAnimationLoop(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.05);last=now;mixer?.update(dt);level?.tick(dt);controls.update();if(selected)outline.update();renderer.info.reset();if(cinema&&composer){try{composer.render()}catch(e){cinema=false;updateLighting();say('Bloom uitgeschakeld: '+e.message);renderer.render(scene,camera)}}else renderer.render(scene,camera);frames++;if(now-sample>=500){const fps=frames*1000/(now-sample),i=renderer.info;$('fps').textContent=Math.round(fps)+' FPS';$('tri').textContent=i.render.triangles.toLocaleString('nl-BE')+' tris';$('draw').textContent=i.render.calls+' calls';$('mem').textContent=i.memory.geometries+' geo / '+i.memory.textures+' tex';frames=0;sample=now;if(action)syncAnim()}});
 }catch(e){sayFatal(e)}
 function sayFatal(e){status.textContent='Studiofout: '+e.message;console.error(e)}
