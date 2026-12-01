@@ -11,6 +11,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=worldkit2';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
+import {buildOak} from './engine/oak.mjs';
 import {buildGardenGame} from './garden-game.js';
 import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
@@ -85,8 +86,8 @@ const lightingPresets = {
 
 function updateLighting() {
   const lightMode = $('model-lighting').value;
-  const preset = project === 'modeling' ? lightingPresets[lightMode] : null;
-  studioFloor.visible = Boolean(preset && lightMode !== 'workshop');
+  const preset = project === 'modeling' ? lightingPresets[lightMode] : project === 'oak' ? lightingPresets[$('oak-lighting').value] : null;
+  studioFloor.visible = project === 'oak' || Boolean(preset && lightMode !== 'workshop');
   scene.background = new T.Color(preset?.background ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : 0x9db8c9));
   sun.color.setHex(preset?.sun ?? 0xffe6c6);
   rim.color.setHex(preset?.edge ?? 0x75baff);
@@ -144,7 +145,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -159,7 +160,7 @@ function dispose() {
 }
 
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
-function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
+function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}if(project==='oak')$('oak-wind').textContent=action?'Wind stoppen':'Wind starten';syncAnim()}
 let turntable = false;
 function setTurntable(active) {
   turntable = active;
@@ -167,18 +168,22 @@ function setTurntable(active) {
   const button = $('model-turntable');
   button.setAttribute('aria-pressed', String(active));
   button.textContent = active ? 'Stop draaiplateau' : 'Start draaiplateau';
+  $('oak-spin').textContent = active ? 'Stop rotatie' : '360° rotatie';
 }
 
 function activateProject(id, label) {
   setTurntable(false);
   grid.visible = id === 'test' || (id === 'modeling' && $('model-lighting').value === 'workshop');
   $('benchmark').hidden = id !== 'benchmark';
+  $('oak-panel').hidden = id !== 'oak';
+  if(id === 'oak') $('oak-panel').open = true;
   if (id === 'benchmark') $('benchmark').open = true;
   $('anim').replaceChildren(new Option('Stilstaan', 'none'), ...clips.map(
     (clip, index) => new Option(clip.name || 'Animatie ' + (index + 1), index)
   ));
   $('anim').disabled = !clips.length;
   syncAnim();
+  $('oak-wind').textContent='Wind starten';
   listParts();
   updateLighting();
   controls.maxDistance = id === 'benchmark' ? 350 : 80;
@@ -206,6 +211,12 @@ function load(id) {
   scene.add(model);
   if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
+  } else if (id === 'oak') {
+    const result = buildOak({model,scene,renderer});
+    cleanup = result.cleanup;
+    clips = result.clips;
+    mixer = new T.AnimationMixer(model);
+    $('oak-stats').textContent = result.stats.leafCount.toLocaleString('nl-BE') + ' bladeren · ' + result.stats.branchCount.toLocaleString('nl-BE') + ' houtsegmenten · ' + (result.stats.woodTriangles+result.stats.leafTriangles).toLocaleString('nl-BE') + ' modeltris';
   } else if (id === 'garden') {
     const villaCleanup = buildVilla({model, scene, renderer});
     level = buildGardenGame({model,camera,controls,say,fit:()=>fit(model),isBusy:()=>importing||exporting});
@@ -363,8 +374,12 @@ async function exportGlbScene() {
 }
 $('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await exportGlbScene();const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
+$('oak-lighting').onchange=updateLighting;
+$('oak-wind').onclick=()=>{if(project!=='oak')return;if(action){$('anim').value='none';setAnim();$('oak-wind').textContent='Wind starten'}else{$('anim').value='0';setAnim();$('oak-wind').textContent='Wind stoppen'}};
+$('oak-spin').onclick=()=>{if(project==='oak')setTurntable(!turntable)};
+$('oak-trunk').onclick=()=>{if(project==='oak'){const trunk=model.children[0]?.children[0];select(trunk);fit(trunk)}};
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
+const initialProject = ['level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
