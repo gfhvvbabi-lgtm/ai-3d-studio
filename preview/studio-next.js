@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=2';
+import {buildCityPark} from './engine/city-park.mjs?v=3';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -21,7 +21,7 @@ import {buildPhysicsLab} from './engine/physics-lab.mjs';
 import {prepareMeshPicking} from './engine/fast-picking.mjs';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
-import {buildOak} from './engine/oak.mjs';
+import {buildOak} from './engine/oak.mjs?v=park1';
 import {buildGardenGame} from './garden-game.js';
 import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';

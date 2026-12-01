@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {buildOak} from './oak.mjs?v=park1';
 import {buildHeritageLantern} from './heritage-lantern.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -53,7 +54,7 @@ function distanceTo(x, z, line) {
 }
 
 export function buildCityPark({model, exportGeometry = false}) {
-  const rand = random(350251);
+  let rand = random(350251);
   const vary = (a, b) => ramp(a, b, rand());
   const pick = items => items[Math.floor(rand() * items.length)];
   const materials = new Map();
@@ -379,28 +380,67 @@ export function buildCityPark({model, exportGeometry = false}) {
 
   const trees=[[151,174],[245,132],[324,136],[451,132],[530,190],[618,199],[660,132],[844,155],[929,130],[1059,136],[1180,130],[1301,150],[1394,151],[1379,234],[1424,361],[1420,744],[1370,871],[1256,893],[1152,886],[1060,925],[962,924],[829,925],[746,944],[520,818],[488,927],[423,919],[302,897],[188,903],[111,876],[120,733],[125,690],[129,475],[149,399],[225,352],[303,476],[253,540],[369,544],[448,321],[664,666],[773,580],[827,510],[783,318],[985,616],[1074,740]];
   const treeColors=[0x47702e,0x567b32,0x678e39,0x7d983f,0x92a553,0xaab78c,0x985e76];
-  function tree(x,z,size,type) {
-    const tall=type==='willow'?4.1:3.5;
-    const colors=type==='flower'?[0x9e638a,0xc17a9b,0x6a7645]:
-      type==='silver'?[0x6f855d,0x93a385,0xb3ba9b]:[pick(treeColors.slice(0,5)),0x698841,0x8ca348];
-    pole(plants,point(x,z,.10),point(x+1.7,z-1.6,tall*.71*size),.24*size,0x625139);
-    for(let j=0;j<5;j++) {
-      const a=tau*j/5+vary(-.3,.3),radius=vary(16,26)*size;
-      const sx=x+Math.cos(a)*radius,sz=z+Math.sin(a)*radius;
-      pole(plants,point(x,z,1.45*size),point(sx,sz,tall*.81*size),.094*size,0x69573a);
-      const h=vary(.87,1.04)*size;
-      ball(plants,sx,sz,tall*.80*size,1.05*h,.9*h,.92*h,pick(colors));
-      for(let k=0;k<4;k++) ball(plants,sx+vary(-11,11)*size,sz+vary(-11,11)*size,
-        tall*.8*size+vary(-.42,.51)*size,.46*h,.52*h,.49*h,pick(colors));
-      if(type==='willow') for(let k=0;k<4;k++) ball(plants,sx+vary(-11,11)*size,sz+vary(-11,11)*size,
-        tall*.6*size,.30*h,vary(.76,1.08)*h,.31*h,pick(colors));
+  const oaks = group('Zomereiken', 'trees');
+  const templateTree = new T.Group();
+  buildOak({model:templateTree, park:true});
+  templateTree.updateMatrixWorld(true);
+  const woodParts = [];
+  const leafParts = new Map();
+  templateTree.traverse(object => {
+    if (!object.isMesh) return;
+    if (object.isInstancedMesh) {
+      if (!leafParts.has(object.material)) leafParts.set(object.material, []);
+      const pieces = leafParts.get(object.material);
+      for (let i=0;i<object.count;i++) {
+        const local = new T.Matrix4();
+        object.getMatrixAt(i,local);
+        pieces.push({geo:object.geometry,matrix:local.premultiply(object.matrixWorld)});
+      }
+    } else {
+      woodParts.push({
+        geo:object.geometry.clone().applyMatrix4(object.matrixWorld),
+        material:object.material,
+      });
     }
-    ball(plants,x,z,tall*size,1.18*size,1.03*size,1.12*size,pick(colors));
+  });
+  const growth = random(15951);
+  const transforms = [];
+  function placeOak(x,z,size) {
+    stamp.position.copy(point(x,z,.105));
+    stamp.rotation.set(0,growth()*tau,0);
+    const width=size*ramp(.78,1.04,growth());
+    stamp.scale.set(width,size*ramp(.90,1.13,growth()),width);
+    stamp.updateMatrix();
+    transforms.push(stamp.matrix.clone());
   }
-  trees.forEach(([x,z],i)=>tree(x,z,vary(.67,1.28),[7,12].includes(i)?'willow':i%9===4?'silver':i%12===2?'flower':'green'));
+  trees.forEach(([x,z],i)=>placeOak(x,z,[7,12,32,41].includes(i)?ramp(.44,.55,growth()):ramp(.28,.44,growth())));
   for(const z of [45,1055]) for(let x=200;x<1440;x+=130) {
-    if(Math.abs(x-730)>52&&Math.abs(x-597)>46) tree(x,z,.66,'green');
+    if(Math.abs(x-730)>52&&Math.abs(x-597)>46) placeOak(x,z,ramp(.24,.34,growth()));
   }
+  function oakBatch(name,geometry,mat) {
+    const batch = new T.InstancedMesh(geometry,mat,transforms.length);
+    batch.name = name;
+    batch.castShadow = batch.receiveShadow = true;
+    transforms.forEach((transform,index)=>batch.setMatrixAt(index,transform));
+    batch.computeBoundingBox();
+    batch.computeBoundingSphere();
+    oaks.add(batch);
+  }
+  oakBatch('Stammen, wortels en takken',mergeGeometries(woodParts.map(part=>part.geo)),
+    woodParts[0].material);
+  for(const [mat,pieces] of leafParts) {
+    const foliage=pieces.map(({geo,matrix})=>geo.clone().applyMatrix4(matrix));
+    oakBatch('Gelobde eikenbladeren',mergeGeometries(foliage),mat);
+    foliage.forEach(geo=>geo.dispose());
+  }
+  woodParts.forEach(part=>part.geo.dispose());
+  const treeGeometries = new Set();
+  templateTree.traverse(object=>{
+    if(object.isMesh) treeGeometries.add(object.geometry);
+  });
+  treeGeometries.forEach(geo=>geo.dispose());
+  // Resume the original planting sequence after replacing the tree generator.
+  rand = random(3941269022);
   for(let i=0;i<3900;i++) {
     const x=vary(92,1448),z=vary(105,960);
     if (!inside(x,z,perimeter) || distanceTo(x,z,perimeter)<11 || protectedArea(x,z) || onPath(x,z,4)) continue;
