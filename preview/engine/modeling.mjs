@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+import {booleanGeometry, booleanMesh, validBooleanMesh} from './booleans.mjs';
+import {characterParts, joints} from './character.mjs';
 import {bindOutline, outlineGeometry, validOutline} from './custom-shape.mjs';
 import {createProjectLibrary} from './project-library.mjs?v=worldkit1';
 const shapes = {
@@ -51,6 +53,7 @@ function extrudedBox(depths, baseWidths, capWidths) {
 }
 
 export function buildModelGeometry(object) {
+  if (object.shape === 'boolean') return booleanGeometry(object.meshData);
   if (object.shape === 'custom') return outlineGeometry(object.outline, object.depth);
   if (object.extrusions?.some(Boolean)) return extrudedBox(object.extrusions, object.baseWidths, object.capWidths);
   return object.shape === 'box' && object.bevel > 0
@@ -127,6 +130,7 @@ function scoutDrone() {
 }
 
 const templates = {
+  character: characterParts(),
   drone: scoutDrone(),
   stairs: Array.from({length: 5}, (_, i) => ({
     shape:'box', name:'Trede ' + (i + 1), color:'#a7a5a0', position:[0,(i+1)*0.15,i*0.55],
@@ -152,7 +156,9 @@ export function parseModel(data) {
     throw new Error('Ongeldig modelproject');
   }
   for (const object of data.objects) {
-    if (!object || (!Object.hasOwn(shapes, object.shape) && object.shape !== 'custom') ||
+    if (!object || (!Object.hasOwn(shapes, object.shape) && object.shape !== 'custom' && object.shape !== 'boolean') ||
+        (object.shape === 'boolean' && !validBooleanMesh(object.meshData)) ||
+        (object.rigRole !== undefined && !Object.hasOwn(joints,object.rigRole)) ||
         (object.shape === 'custom' && !validOutline(object.outline, object.depth)) ||
         (object.extrusions !== undefined && (object.shape !== 'box' || !Array.isArray(object.extrusions) ||
           object.extrusions.length !== 6 || !object.extrusions.every(depth => Number.isFinite(depth) && depth >= 0 && depth <= 20) ||
@@ -208,7 +214,7 @@ export function createModelMesh(object) {
   return mesh;
 }
 
-export function buildModeling({model, say, refresh, selectObject, frame, isBusy}) {
+export function buildModeling({model, say, refresh, selectObject, frame, isBusy, scene}) {
   const panel = document.getElementById('modeling');
   const get = id => panel.querySelector('#model-' + id);
   const fields = ['position', 'rotation', 'scale'];
@@ -216,6 +222,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   let objects = [];
   let selected = -1;
   let rendered = [];
+  let preview, proposal, request = 0;
   let disposed = false;
   let library;
   let storageWarning = '';
@@ -252,12 +259,15 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   });
 
   function select(index) {
+    if (selected !== index) clearBooleanPreview();
     selected = index;
+    refreshBooleanTools();
     const object = objects[index];
     outlineTool.select(object);
     get('fields').disabled = !object;
     get('face-tools').hidden = object?.shape !== 'box';
     if (!object) return;
+    get('rig-role').value = object.rigRole ?? 'torso';
     get('name').value = object.name;
     get('color').value = object.color;
     get('mirror').checked = object.mirror ?? false;
@@ -278,6 +288,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   }
 
   function render(index = selected) {
+    clearBooleanPreview();
     model.clear();
     const old = rendered;
     for (const mesh of old) {
@@ -371,6 +382,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   };
   get('apply').onclick = () => {
     const object = {...objects[selected], name: get('name').value.trim() || 'Object', color: get('color').value};
+    object.rigRole = get('rig-role').value || 'torso';
     object.mirror = Boolean(get('mirror').checked);
     object.arrayAxis = get('axis').value || 'x';
     object.flat = Boolean(get('flat').checked);
@@ -435,6 +447,64 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     const parts = template.map(object => ({rotation:[0,0,0], ...structuredClone(object)}));
     edit([...objects, ...parts], objects.length);
   };
+  function clearBooleanPreview() {
+    request++;
+    proposal = null;
+    get('boolean-apply').disabled = true;
+    if (!preview) return;
+    scene.remove(preview);
+    preview.geometry.dispose();
+    preview.material.dispose();
+    preview = null;
+  }
+
+  function refreshBooleanTools() {
+    const tool = get('boolean-tool');
+    if (!tool.replaceChildren) return;
+    tool.replaceChildren(new Option('Kies het tweede object',''), ...objects.flatMap((object,index) =>
+      index !== selected ? [new Option(object.name + ' · ' + (index+1),String(index))] : []));
+    get('boolean-preview').disabled = selected < 0 || !scene;
+  }
+
+  get('boolean-tool').onchange = get('boolean-operation').onchange = clearBooleanPreview;
+  get('boolean-cancel').onclick = clearBooleanPreview;
+  get('boolean-preview').onclick = async () => {
+    clearBooleanPreview();
+    const target = selected;
+    const value = get('boolean-tool').value;
+    const tool = Number(value);
+    if (!scene || isBusy() || target < 0 || value === '' || !rendered[tool]) return say('Kies eerst twee objecten.');
+    if (rendered[target].isInstancedMesh || rendered[tool].isInstancedMesh) {
+      return say('Gebruik twee losse objecten zonder herhaling.');
+    }
+    const token = request;
+    say('Vormbewerking berekenen…');
+    try {
+      const meshData = await booleanMesh(rendered[target],rendered[tool],get('boolean-operation').value);
+      if (token !== request || disposed) return;
+      const original=objects[target];
+      const result={
+        shape:'boolean', meshData, name:(original.name.slice(0,55)+' CSG'), color:original.color,
+        position:original.position, rotation:original.rotation, scale:original.scale,
+        metalness:original.metalness ?? 0, roughness:original.roughness ?? 1, opacity:original.opacity ?? 1,
+        rigRole:original.rigRole ?? 'torso',
+      };
+      proposal={target,tool,result};
+      preview=createModelMesh({...result,color:'#75e5ff',opacity:0.72});
+      preview.position.x += 2.5;
+      scene.add(preview);
+      get('boolean-apply').disabled = false;
+      say('Voorbeeld naast de bronvormen. Pas toe om beide objecten te vervangen.');
+    } catch (error) {
+      if (token === request && !disposed) say('Vormbewerking mislukt: '+error.message);
+    }
+  };
+  get('boolean-apply').onclick = () => {
+    if (!proposal || isBusy()) return;
+    const {target,tool,result}=proposal;
+    const next=objects.map((object,index)=>index===target?result:object).filter((_,index)=>index!==tool);
+    edit(next,target - Number(tool<target));
+  };
   function refreshSearch() {
     const query = get('search').value?.trim().toLocaleLowerCase() ?? '';
     const options = [new Option('Kies een object', '')];
@@ -490,7 +560,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     get('project-file').value = '';
     if (!file) return;
     try {
-      if (file.size > 200000) throw new Error('Modelbestand is te groot');
+      if (file.size > 1000000) throw new Error('Modelbestand is te groot');
       const data = JSON.parse(await file.text());
       const imported = parseModel(data);
       const name = typeof data.name === 'string' && data.name.trim()
@@ -537,6 +607,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     },
     cleanup() {
       disposed = true;
+      clearBooleanPreview();
       panel.hidden = true;
     },
   };
