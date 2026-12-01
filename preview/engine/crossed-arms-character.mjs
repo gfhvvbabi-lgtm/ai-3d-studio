@@ -5,7 +5,7 @@ const v=p=>new T.Vector3(...p);
 const lerp=T.MathUtils.lerp;
 const smooth=T.MathUtils.smoothstep;
 
-function curvedVolume(points,radii,{radial=18,steps=34,flatten=1,grooves=0}={}) {
+function curvedVolume(points,radii,{radial=18,steps=34,flatten=1,grooves=0,folds=0}={}) {
   const curve=new T.CatmullRomCurve3(points.map(v),false,'centripetal');
   const frames=curve.computeFrenetFrames(steps,false);
   const position=[],color=[],index=[];
@@ -15,7 +15,9 @@ function curvedVolume(points,radii,{radial=18,steps=34,flatten=1,grooves=0}={}) 
     const center=curve.getPointAt(t);
     for(let j=0;j<=radial;j++){
       const theta=j/radial*2*Math.PI;
-      const ridge=1+grooves*Math.sin(theta*7+Math.sin(t*5));
+      const cloth = folds*smooth(t,0.5,0.84)*
+        (0.65*Math.sin(52*t+2.2*Math.cos(theta))+0.35*Math.sin(79*t-3*theta));
+      const ridge=1+grooves*Math.sin(theta*7+Math.sin(t*5))+cloth;
       const p=center.clone().addScaledVector(frames.normals[i],Math.cos(theta)*radius*ridge)
         .addScaledVector(frames.binormals[i],Math.sin(theta)*radius*flatten*ridge);
       position.push(...p.toArray());
@@ -71,6 +73,53 @@ function hairRibbon(points,widths) {
   return geo;
 }
 
+function faceDepth(x,y) {
+  const height=(y-2.44)/0.595;
+  const width=0.675*(0.83+0.17*smooth(height,-0.98,-0.37));
+  return Math.sqrt(Math.max(0,1-height*height-(x/width)**2))*0.528+0.025*(1-height*height);
+}
+
+function eyeEdge(u) {
+  const root=Math.sqrt(Math.max(0.0001,1-u*u));
+  const baseline=2.467+0.036*u;
+  return {top:baseline+0.017*root,bottom:baseline-0.134*root};
+}
+
+function sculptedEye(side) {
+  const positions=[], colors=[], indices=[];
+  const white=new T.Color('#ded1b6'), shaded=new T.Color('#8a776a');
+  const amber=new T.Color('#4b3829'), dark=new T.Color('#141312');
+  const highlight=new T.Color('#e6eefb'), tone=new T.Color();
+  const columns=45, rows=24;
+  for(let i=0;i<=columns;i++){
+    const u=i/columns*2-1;
+    const x=side*(0.276+0.177*u);
+    const {bottom,top}=eyeEdge(u);
+    for(let j=0;j<=rows;j++){
+      const t=j/rows,y=lerp(bottom,top,t);
+      const bulge=0.021*Math.sin(Math.PI*t)*Math.sqrt(Math.max(0,1-u*u));
+      positions.push(x,y,faceDepth(x,y)+0.009+bulge);
+      const dx=x-(side*0.254+0.017), dy=y-2.466;
+      const radius=Math.hypot(dx,dy*0.92);
+      tone.copy(white).lerp(shaded,smooth(t,0.68,1)*0.46);
+      tone.lerp(amber,1-smooth(radius,0.088,0.096));
+      tone.lerp(dark,1-smooth(radius,0.067,0.072));
+      tone.lerp(highlight,1-smooth(Math.hypot(dx+0.022,dy-0.002),0.009,0.015));
+      colors.push(tone.r,tone.g,tone.b);
+      if(i<columns && j<rows){
+        const a=i*(rows+1)+j,b=a+rows+1;
+        if(side>0)indices.push(a,b,a+1,a+1,b,b+1);
+        else indices.push(a,a+1,b,a+1,b+1,b);
+      }
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildCrossedArmsCharacter({model}) {
   const group=(name,parent=model)=>{const item=new T.Group();item.name=name;parent.add(item);return item;};
   const character=group('Personage');
@@ -91,10 +140,7 @@ export function buildCrossedArmsCharacter({model}) {
   const innerEar=surface(0xdb776a,0.61);
   const crease=surface(0x75463b,0.78);
   const nose=surface(0xd67d70,0.51);
-  const eyeWhite=surface(0xf1e6d3,0.27);
-  const iris=surface(0x483a31,0.28);
-  const pupil=new T.MeshPhysicalMaterial({color:0x101416,roughness:0.16,clearcoat:1});
-  const catchlight=new T.MeshBasicMaterial({color:0xf0f6ff});
+  const eyeSurface=new T.MeshPhysicalMaterial({vertexColors:true,roughness:0.31,clearcoat:0.34});
   const darkHair=new T.MeshPhysicalMaterial({color:0x281b1b,roughness:0.42,clearcoat:0.16,vertexColors:true});
   const warmHair=new T.MeshPhysicalMaterial({color:0x3c2a29,roughness:0.43,clearcoat:0.11,vertexColors:true});
   const eyebrow=surface(0x231718,0.52);
@@ -147,13 +193,21 @@ export function buildCrossedArmsCharacter({model}) {
   for(const s of [-1,1]){
     ellipsoid(head,'Oor',skin,[s*0.625,2.335,-0.019],[0.121,0.174,0.098]);
     ellipsoid(head,'Oorkom',innerEar,[s*0.663,2.337,0.052],[0.071,0.104,0.04],true);
-    const white=ellipsoid(eyes,s<0?'Linkeroog':'Rechteroog',eyeWhite,[s*0.275,2.412,0.466],[0.196,0.141,0.077]);
-    white.rotation.z=s*0.14;
-    ellipsoid(eyes,'Iris',iris,[s*0.24+0.023,2.445,0.537],[0.096,0.1,0.019],true);
-    ellipsoid(eyes,'Pupil',pupil,[s*0.238+0.023,2.456,0.551],[0.074,0.079,0.013],true);
-    ellipsoid(eyes,'Oogreflectie',catchlight,[s*0.238+0.012,2.486,0.562],[0.016,0.016,0.006],true);
-    sweep(eyes,'Schuine wenkbrauw',eyebrow,[[s*0.457,2.539,0.453],[s*0.365,2.536,0.518],
-      [s*0.249,2.498,0.551],[s*0.119,2.468,0.552],[s*0.092,2.493,0.541]],
+    const white=mesh(eyes,s<0?'Linkeroog':'Rechteroog',sculptedEye(s),eyeSurface);
+    white.castShadow=false;
+    const upperEdge=[-0.96,-0.63,-0.25,0.18,0.58,0.96].map(u=>{
+      const x=s*(0.276+0.177*u), y=eyeEdge(u).top;
+      return [x,y,faceDepth(x,y)+0.012];
+    });
+    const lowerEdge=[-0.94,-0.57,-0.13,0.29,0.64,0.94].map(u=>{
+      const x=s*(0.276+0.177*u), y=eyeEdge(u).bottom;
+      return [x,y,faceDepth(x,y)+0.008];
+    });
+    line(eyes,'Bovenste ooglid',eyebrow,upperEdge,0.011).castShadow=false;
+    line(eyes,'Onderste ooglid',crease,lowerEdge,0.007).castShadow=false;
+    sweep(eyes,'Schuine wenkbrauw',eyebrow,[[s*0.465,2.535,faceDepth(s*0.465,2.535)+0.017],[s*0.376,2.531,faceDepth(s*0.376,2.531)+0.022],
+      [s*0.25,2.504,faceDepth(s*0.25,2.504)+0.022],[s*0.123,2.473,faceDepth(s*0.123,2.473)+0.022],
+      [s*0.086,2.493,faceDepth(s*0.086,2.493)+0.014]],
       [0.008,0.025,0.029,0.022,0.004],{steps:25,radial:12,flatten:0.71});
     line(eyes,'Fronslijn',crease,[[s*0.046,2.49,0.532],[s*0.059,2.525,0.529],[s*0.07,2.552,0.525]],0.0045);
   }
@@ -186,7 +240,8 @@ export function buildCrossedArmsCharacter({model}) {
 
   const locks=[];
   function lock(parent,name,points,radii,highlight=false,flatten=0.6){
-    const geometry=curvedVolume(points,radii,{steps:32,radial:22,flatten,grooves:0.046});
+    const loose=name==='Los haar';
+    const geometry=curvedVolume(points,radii,{steps:loose?18:32,radial:loose?8:22,flatten,grooves:0.046});
     locks.push({parent,name,geometry,material:highlight?warmHair:darkHair});
   }
   const fringe=[
@@ -211,6 +266,14 @@ export function buildCrossedArmsCharacter({model}) {
     const delta=i*0.025;
     lock(hair,'Los haar',[[s*(0.55+delta),2.71,0.35],[s*(0.67+delta),2.39,0.30],
       [s*(0.64+delta),2.02-i*0.073,0.25],[s*(0.66+delta),1.81-i*0.06,0.22]], [0.003,0.012,0.009,0.001],i===0);
+  }
+  for(const s of [-1,1]) for(let i=0;i<8;i++){
+    const delta=i*0.014;
+    const geometry=curvedVolume([[s*(0.54+delta),2.72,0.34],
+      [s*(0.665+delta),2.49,0.32],[s*(0.637+delta),2.12,0.27],
+      [s*(0.56+delta),1.87-i*0.018,0.29],[s*(0.62+delta),1.60-i*0.012,0.25]],
+      [0.002,0.0045,0.0038,0.0012,0.0004],{steps:17,radial:6,flatten:0.73,grooves:0.012});
+    locks.push({parent:hair,geometry,material:i%3===0?warmHair:darkHair});
   }
   for(const parent of [hair,pony])for(const material of [darkHair,warmHair]){
     const pieces=locks.filter(lock=>lock.parent===parent&&lock.material===material).map(lock=>lock.geometry);
@@ -245,7 +308,7 @@ export function buildCrossedArmsCharacter({model}) {
     shoe.position.z=s*0.105;
     sweep(leg,'Broekspijp',pants,[[ox,0.92,-0.02],[ox+s*0.047,0.73,0],
       [ox+s*0.064,0.51,0.042],[ox+s*0.082,0.29,0.044],[ox+s*0.091,0.171,0.05]],
-      [0.145,0.176,0.149,0.145,0.114],{flatten:0.92});
+      [0.145,0.176,0.149,0.145,0.114],{flatten:0.92,folds:0.15,steps:44});
     const cuff=new T.TorusGeometry(0.103,0.024,8,28).rotateX(-Math.PI/2);
     mesh(leg,'Broekboord',cuff,seam,[ox+s*0.09,0.17,0.052]);
     ellipsoid(shoe,'Enkel',skin,[ox+s*0.09,0.124,0.064],[0.095,0.125,0.099],true);
