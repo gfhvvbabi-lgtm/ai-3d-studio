@@ -24,6 +24,19 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   for (const [field, values] of Object.entries({position: [2, 1, 0], rotation: [0, 90, 0], scale: [2, 1, 1]})) {
     [...'xyz'].forEach((axis, i) => { element('#model-' + field + '-' + axis).valueAsNumber = values[i]; });
   }
+  element('#model-face').value = '2';
+  element('#model-face-depth').valueAsNumber = 1.25;
+  element('#model-extrude').onclick();
+  const extended = model.children[0].geometry;
+  extended.computeBoundingBox();
+  assert.equal(extended.boundingBox.max.y, 1.75);
+  assert.equal([...storage.values()].map(JSON.parse)[0].objects[0].extrusions[2], 1.25);
+  element('#model-undo').onclick();
+  assert.equal(model.children[0].geometry.type, 'BoxGeometry');
+  workspace.selected(model.children[0]);
+  for (const [field, values] of Object.entries({position: [2, 1, 0], rotation: [0, 90, 0], scale: [2, 1, 1]})) {
+    [...'xyz'].forEach((axis, i) => { element('#model-' + field + '-' + axis).valueAsNumber = values[i]; });
+  }
   element('#model-bevel').valueAsNumber = 0.1;
   element('#model-array').valueAsNumber = 4;
   element('#model-spacing').valueAsNumber = 2;
@@ -78,5 +91,19 @@ test('symmetric arrays share the center and PBR values survive serialization', (
   assert.equal(material.roughness, 0.3);
   assert.equal(material.opacity, 0.5);
   assert.equal(material.transparent, true);
+  material.dispose();
+});
+
+test('extruded cube cap is raycastable and maps back to the source face', async () => {
+  const {buildModelGeometry} = await import('../engine/modeling.mjs');
+  const geometry = buildModelGeometry({shape:'box', extrusions:[0,0,2,0,0,0]});
+  const material = new T.MeshStandardMaterial();
+  const mesh = new T.Mesh(geometry, material);
+  const ray = new T.Raycaster(new T.Vector3(0, 5, 0), new T.Vector3(0, -1, 0));
+  const [hit] = ray.intersectObject(mesh);
+  assert.equal(hit.point.y, 2.5);
+  assert.equal(geometry.userData.editFaces[hit.faceIndex], 2);
+  assert.equal(geometry.attributes.position.count, 84);
+  geometry.dispose();
   material.dispose();
 });

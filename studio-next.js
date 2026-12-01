@@ -16,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=tools3';
+import {buildModeling} from './engine/modeling.mjs?v=extrude1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -224,7 +224,7 @@ const ray=new T.Raycaster(),pointer=new T.Vector2(),touches=new Set();let tap=nu
 renderer.domElement.addEventListener('pointerdown',e=>{touches.add(e.pointerId);if(touches.size===1)tap={id:e.pointerId,x:e.clientX,y:e.clientY};else tap=null});
 renderer.domElement.addEventListener('pointermove',e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null});
 renderer.domElement.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);tap=null});
-renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null)});
+renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null);modeling?.pickFace(hit)});
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
