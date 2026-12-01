@@ -12,7 +12,7 @@ let stickId=null, viewId=null, cameraMoved=0, jumpQueued=false;
 let paused=true, ready=false, began=false;
 let yaw=Math.PI, pitch=.24, zoom=.88;
 const lowMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const fallbackKeys='WASD of pijltjes voor kleine sprongen · Spatie voor een grote sprong';
+const fallbackKeys='WASD of pijltjes om te bewegen · Spatie om te springen · C om te wisselen';
 
 function resetInput() {
   keys.clear();joy.set(0,0);viewId=stickId=null;jumpQueued=false;
@@ -29,7 +29,7 @@ function setPaused(value) {
   if(value) {
     $('overlay-title').textContent=began?'Gepauzeerd':'Verken het Stadspark';
     help.textContent=matchMedia('(pointer:coarse)').matches || app ?
-      'Richt met de joystick voor kleine sprongen. Tik op Spring voor een grote sprong. Sleep rechts om rond te kijken.' : fallbackKeys;
+      'Beweeg met de joystick, tik op Spring en wissel bovenaan van personage. Sleep rechts om rond te kijken.' : fallbackKeys;
     start.textContent=began?'Verder spelen':'Verken het park';
     start.hidden=false;
   } else began=true;
@@ -40,6 +40,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&began)setP
 window.addEventListener('blur',resetInput);
 const keyList=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'];
 window.addEventListener('keydown',e=>{
+  if(e.code==='KeyC'&&!e.repeat) return $('switch').click();
   if(e.code==='Escape'&&!e.repeat) return setPaused(!paused);
   if(!paused&&keyList.includes(e.code)){
     e.preventDefault();keys.add(e.code);
@@ -82,7 +83,7 @@ world.addEventListener('pointermove',e=>{
 for(const type of ['pointerup','pointercancel','lostpointercapture'])world.addEventListener(type,e=>{if(e.pointerId===viewId)viewId=null});
 world.addEventListener('wheel',e=>{
   if(paused)return;
-  e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.0018,.56,1.65);
+  e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.0018,zoom<1.7?.56:1.75,zoom<1.7?1.65:4.6);
 },{passive:false});
 
 function shadowStamp(){
@@ -128,20 +129,51 @@ async function game(){
   const mapRoot=new T.Group();
   scene.add(mapRoot);buildCityPark({model:mapRoot});
   const map=mapRoot.userData.referenceMap;
-  const actor=new T.Group();
-  scene.add(actor);
-  const {frog,pose}=buildFrogPlayer(actor);
+  const frogActor=new T.Group();
+  scene.add(frogActor);
+  const {frog,pose}=buildFrogPlayer(frogActor);
+  let actor=frogActor;
   frog.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true}});
   const spawn=map.entrances.north;
   const floorAtSpawn=groundHeight(map,spawn[0],spawn[2]+.82);
   actor.position.set(spawn[0],floorAtSpawn,spawn[2]+.82);
+  const girl=mapRoot.getObjectByName('Boos meisje');
+  const girlOffset=girl.position.y-new T.Box3().setFromObject(girl,true).min.y;
+  girl.traverse(o=>{if(o.isMesh)o.castShadow=false});
+  const legs=[['Linker broekspijp','Linkervoet',-.16],['Rechter broekspijp','Rechtervoet',.16]].map(([legName,footName,x])=>{
+    const leg=girl.getObjectByName(legName),foot=girl.getObjectByName(footName);
+    const pivot=new T.Group();
+    pivot.position.set(x,.90,leg.position.z);
+    const stance=girl.getObjectByName('Lichaamshouding');
+    stance.add(pivot);
+    pivot.add(leg,foot);
+    for(const part of [leg,foot])part.position.sub(pivot.position);
+    return pivot;
+  });
+  const head=girl.getObjectByName('Hoofdhouding'),headTilt=head.rotation.z;
+  const speed=new T.Vector2();
+  let stride=0,walkerBlend=0,vertical=0,girlHeight=0,impact=0;
   const shadow=shadowStamp();scene.add(shadow);
   const desired=new T.Vector2(),target=actor.position.clone().add(new T.Vector3(0,.096,0));
   const cameraVector=new T.Vector3(), subject=new T.Vector3(), cameraPosition=new T.Vector3(), ahead=new T.Vector3();
   const hop=new HopCycle();
   let floor=floorAtSpawn,heading=0,time=0,jumpBuffer=0;
   let last=0, slow=0,windowTime=0,distance=zoom;
-  $('center').onclick=()=>{yaw+=angleDelta(yaw,heading+Math.PI);pitch=.24;cameraMoved=0};
+  $('center').onclick=()=>{yaw+=angleDelta(yaw,heading+Math.PI);pitch=actor===frogActor?.24:.34;cameraMoved=0};
+  $('switch').hidden=false;
+  $('switch').onclick=()=>{
+    if(!ready||paused||hop.phase!=='idle'||girlHeight>0)return;
+    const toGirl=actor===frogActor;
+    actor=toGirl?girl:frogActor;
+    heading=actor.rotation.y;
+    floor=groundHeight(map,actor.position.x,actor.position.z);
+    jumpBuffer=0;speed.set(0,0);resetInput();
+    zoom=distance=toGirl?2.85:.88;
+    target.copy(actor.position);target.y=floor+(toGirl?1.02:.092);
+    $('center').click();
+    $('switch').textContent=toGirl?'Kikker':'Meisje';
+    $('switch').setAttribute('aria-label',toGirl?'Wissel naar kikker':'Wissel naar meisje');
+  };
   ready=true;setPaused(true);
   function render(now){
     requestAnimationFrame(render);
@@ -162,35 +194,72 @@ async function game(){
       const rx=Math.cos(yaw),rz=-Math.sin(yaw);
       desired.set(desired.x*rx+desired.y*Math.sin(yaw),desired.x*rz+desired.y*Math.cos(yaw));
       const aimed=power>.085?Math.atan2(desired.x,desired.y):heading;
-      if(jumpQueued)jumpBuffer=.28;
-      jumpQueued=false;
-      if(hop.phase==='idle'&&(jumpBuffer>0||power>.085)){
-        hop.begin(power,aimed,jumpBuffer>0);
-        jumpBuffer=0;
-      }
-      jumpBuffer=Math.max(0,jumpBuffer-dt);
-      if(hop.phase==='load'||hop.phase==='air'){
-        heading+=angleDelta(heading,hop.heading)*(1-Math.exp(-(hop.phase==='load'?33:19)*dt));
-      }else if(power>.085){
-        heading+=angleDelta(heading,aimed)*(1-Math.exp(-11*dt));
-      }
-      hop.update(dt);
-      const hops=Math.max(1,Math.ceil(hop.distance/.04));
-      for(let i=0;i<hops;i++) slideMove(map,actor.position,Math.sin(hop.heading)*hop.distance/hops,Math.cos(hop.heading)*hop.distance/hops,.034);
-      floor=damp(floor,groundHeight(map,actor.position.x,actor.position.z),20,dt);
-      actor.position.y=floor+hop.height;
-      actor.rotation.y=heading;
-      pose(hop,time);
-      if(!cameraMoved&&viewId===null&&hop.distance>.005&&Math.abs(joy.x)<.24&&!horizontal){
-        yaw+=angleDelta(yaw,heading+Math.PI)*(1-Math.exp(-.60*dt));
+      if(actor===frogActor){
+        if(jumpQueued)jumpBuffer=.28;
+        jumpQueued=false;
+        if(hop.phase==='idle'&&(jumpBuffer>0||power>.085)){
+          hop.begin(power,aimed,jumpBuffer>0);
+          jumpBuffer=0;
+        }
+        jumpBuffer=Math.max(0,jumpBuffer-dt);
+        if(hop.phase==='load'||hop.phase==='air'){
+          heading+=angleDelta(heading,hop.heading)*(1-Math.exp(-(hop.phase==='load'?33:19)*dt));
+        }else if(power>.085){
+          heading+=angleDelta(heading,aimed)*(1-Math.exp(-11*dt));
+        }
+        hop.update(dt);
+        const hops=Math.max(1,Math.ceil(hop.distance/.04));
+        for(let i=0;i<hops;i++) slideMove(map,actor.position,Math.sin(hop.heading)*hop.distance/hops,Math.cos(hop.heading)*hop.distance/hops,.034);
+        floor=damp(floor,groundHeight(map,actor.position.x,actor.position.z),20,dt);
+        actor.position.y=floor+hop.height;
+        actor.rotation.y=heading;
+        pose(hop,time);
+        if(!cameraMoved&&viewId===null&&hop.distance>.005&&Math.abs(joy.x)<.24&&!horizontal){
+          yaw+=angleDelta(yaw,heading+Math.PI)*(1-Math.exp(-.60*dt));
+        }
+      }else{
+        const running=keys.has('ShiftLeft')||keys.has('ShiftRight')||power>.76;
+        const pace=(running?3.55:1.83)*power;
+        speed.x=damp(speed.x,power?desired.x*pace/power:0,13,dt);
+        speed.y=damp(speed.y,power?desired.y*pace/power:0,13,dt);
+        if(power>.08)heading+=angleDelta(heading,aimed)*(1-Math.exp(-14*dt));
+        const oldX=actor.position.x,oldZ=actor.position.z;
+        const steps=Math.max(1,Math.ceil(dt/.012));
+        for(let i=0;i<steps;i++)slideMove(map,actor.position,speed.x*dt/steps,speed.y*dt/steps,.24);
+        const actual=dt?Math.hypot(actor.position.x-oldX,actor.position.z-oldZ)/dt:0;
+        if(jumpQueued&&!girlHeight)vertical=3.45;
+        jumpQueued=false;
+        if(vertical||girlHeight){
+          vertical-=12.5*dt;girlHeight+=vertical*dt;
+          if(girlHeight<=0){vertical=girlHeight=0;impact=.12}
+        }
+        floor=damp(floor,groundHeight(map,actor.position.x,actor.position.z),18,dt);
+        walkerBlend=damp(walkerBlend,Math.min(1,actual/1.6),13,dt);
+        stride+=actual*dt*(running?4.7:6.5);
+        impact=damp(impact,0,15,dt);
+        actor.position.y=floor+girlOffset+girlHeight+walkerBlend*(1-Math.cos(2*stride))*.024-impact*.16;
+        actor.rotation.y=heading;
+        legs.forEach((leg,i)=>{
+          const swing=Math.sin(stride)*(i===0?1:-1)*walkerBlend*(running?.51:.40);
+          leg.rotation.x=girlHeight>0?swing*.21+(i===0?-.41:.24):swing;
+        });
+        head.rotation.z=headTilt+Math.sin(stride)*walkerBlend*.027;
+        if(!cameraMoved&&viewId===null&&actual>1.3&&Math.abs(joy.x)<.24&&!horizontal)
+          yaw+=angleDelta(yaw,heading+Math.PI)*(1-Math.exp(-.65*dt));
       }
     }
+    const playingGirl=actor===girl;
+    $('switch').disabled=hop.phase!=='idle'||girlHeight>0;
+    const other=playingGirl?frogActor:girl;
+    const obstacle=map.characters[0];
+    obstacle[0]=other.position.x;obstacle[1]=other.position.z;obstacle[2]=playingGirl?.034:.23;
+    const height=playingGirl?girlHeight:hop.height;
     shadow.position.set(actor.position.x,floor+.022,actor.position.z);
-    shadow.material.opacity=1-Math.min(.67,hop.height*1.1);
-    shadow.scale.setScalar(1+hop.height*.70);
-    subject.copy(actor.position);subject.y=floor+.092+hop.height*(lowMotion?.22:.47);
+    shadow.material.opacity=1-Math.min(.67,height*1.1);
+    shadow.scale.setScalar((playingGirl?4.9:1)*(1+height*.70));
+    subject.copy(actor.position);subject.y=floor+(playingGirl?.99:.092)+height*(lowMotion?.22:.47);
     ahead.set(Math.sin(heading),0,Math.cos(heading));
-    subject.addScaledVector(ahead,.09);
+    subject.addScaledVector(ahead,playingGirl?.30:.09);
     target.lerp(subject,raw?1-Math.exp(-12*dt):1);
     cameraVector.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
     let clear=zoom;

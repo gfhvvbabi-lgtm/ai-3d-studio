@@ -23,3 +23,5 @@ button{color:inherit;font:inherit;cursor:pointer;touch-action:none}
 #help{line-height:1.55;color:#d8dfcf;margin:12px 0}
 #start{min-height:48px;border-radius:11px;padding:8px 18px;font-weight:720;color:#1c2b21;background:#cbe1a6;border:0}
 @media (max-height:430px){#stick{width:94px;bottom:15px}#jump{bottom:15px;width:65px;height:65px}}
+
+.tools #switch{width:auto;padding:0 10px;font-size:14px;font-weight:650}.tools #switch:disabled{opacity:.55}
