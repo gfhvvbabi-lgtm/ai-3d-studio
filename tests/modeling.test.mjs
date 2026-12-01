@@ -26,10 +26,16 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   }
   element('#model-face').value = '2';
   element('#model-face-depth').valueAsNumber = 1.25;
+  element('#model-face-base').valueAsNumber = 0.8;
+  element('#model-face-cap').valueAsNumber = 0.4;
   element('#model-extrude').onclick();
   const extended = model.children[0].geometry;
   extended.computeBoundingBox();
   assert.equal(extended.boundingBox.max.y, 1.75);
+  const position = extended.attributes.position;
+  const cap = Array.from({length:position.count}, (_, i) => i).filter(i => position.getY(i) === 1.75);
+  assert.ok(cap.every(i => Math.abs(position.getX(i)) < 0.21));
+  assert.equal([...storage.values()].map(JSON.parse)[0].objects[0].capWidths[2], 0.4);
   assert.equal([...storage.values()].map(JSON.parse)[0].objects[0].extrusions[2], 1.25);
   element('#model-undo').onclick();
   assert.equal(model.children[0].geometry.type, 'BoxGeometry');
@@ -66,6 +72,16 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   assert.equal(model.children[0].scale.x, 2);
   assert.equal(model.children[0].count, 4);
   assert.equal(model.children[1].position.x, 3.5);
+  element('#model-template').value = 'stairs';
+  element('#model-add-template').onclick();
+  assert.equal(model.children.length, 7);
+  element('#model-preset').value = 'gold';
+  element('#model-use-preset').onclick();
+  assert.equal(model.children[2].material.metalness, 0.86);
+  element('#model-undo').onclick();
+  assert.equal(model.children[2].material.metalness, 0);
+  element('#model-undo').onclick();
+  assert.equal(model.children.length, 2);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);
   workspace.cleanup();
 });

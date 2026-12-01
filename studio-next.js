@@ -16,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=extrude1';
+import {buildModeling} from './engine/modeling.mjs?v=modelkit1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -36,6 +36,15 @@ gizmo.addEventListener('mouseUp', () => {
   modeling?.commitTransform(gizmo.object);
   queueMicrotask(() => { suppressViewportTap = false; });
 });
+function syncSnap() {
+  const enabled = $('model-snap').checked;
+  gizmo.setTranslationSnap(enabled ? 0.25 : null);
+  gizmo.setRotationSnap(enabled ? Math.PI / 12 : null);
+  gizmo.setScaleSnap(enabled ? 0.1 : null);
+}
+$('model-snap').onchange = syncSnap;
+syncSnap();
+
 function syncGizmo(object) {
   const mode = $('model-gizmo').value;
   if (!modeling || !object || mode === 'off') gizmo.detach();
