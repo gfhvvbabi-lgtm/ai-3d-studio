@@ -24,7 +24,14 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   for (const [field, values] of Object.entries({position: [2, 1, 0], rotation: [0, 90, 0], scale: [2, 1, 1]})) {
     [...'xyz'].forEach((axis, i) => { element('#model-' + field + '-' + axis).valueAsNumber = values[i]; });
   }
+  element('#model-bevel').valueAsNumber = 0.1;
+  element('#model-array').valueAsNumber = 4;
+  element('#model-spacing').valueAsNumber = 2;
   element('#model-apply').onclick();
+  assert.equal(model.children[0].count, 4);
+  const instance = new T.Matrix4();
+  model.children[0].getMatrixAt(3, instance);
+  assert.equal(instance.elements[12], 6);
   assert.equal(model.children[0].position.x, 2);
   assert.equal(model.children[0].rotation.y, Math.PI / 2);
   element('#model-duplicate').onclick();
@@ -37,7 +44,21 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   workspace = buildModeling(options);
   workspace.render();
   assert.equal(model.children[0].scale.x, 2);
+  assert.equal(model.children[0].count, 4);
   assert.equal(model.children[1].position.x, 3);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);
   workspace.cleanup();
+});
+
+test('rounded cube geometry and bounded modifiers preserve the editable project format', async () => {
+  const {buildModelGeometry} = await import('../engine/modeling.mjs');
+  const box = {shape: 'box', name: 'Krat', color: '#548acc', position: [0,0,0],
+    rotation: [0,0,0], scale: [1,1,1], bevel: 0.1, array: 4, spacing: 2};
+  assert.deepEqual(parseModel({version: 1, objects: [box]})[0], box);
+  const rounded = buildModelGeometry(box);
+  assert.ok(rounded.attributes.position.count > 24);
+  rounded.dispose();
+  for (const change of [{bevel: 0.5}, {array: 21}, {spacing: 0}, {shape: 'sphere'}]) {
+    assert.throws(() => parseModel({version: 1, objects: [{...box, ...change}]}), /Ongeldig/);
+  }
 });
