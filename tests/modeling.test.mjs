@@ -6,16 +6,17 @@ import {buildModeling, parseModel, instanceOffsets, modelMaterial} from '../engi
 test('modeling restores editable objects, applies transforms and supports undo/redo', () => {
   const elements = new Map(), storage = new Map();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, {});
+    if (!elements.has(id)) elements.set(id, {replaceChildren(...options) { this.options = options; }});
     return elements.get(id);
   };
   element('#model-shape').value = 'box';
   element('#model-shape').selectedOptions = [{textContent: 'Kubus'}];
   globalThis.document = {getElementById: () => ({querySelector: element})};
   globalThis.localStorage = {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)};
+  globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
   const model = new T.Group();
-  let workspace;
-  const options = {model, say(){}, refresh(){}, frame(){}, isBusy: () => false,
+  let workspace, focused;
+  const options = {model, say(){}, refresh(){}, frame(mesh){ focused = mesh; }, isBusy: () => false,
     selectObject(mesh) { workspace.selected(mesh); }};
   workspace = buildModeling(options);
   workspace.render();
@@ -45,12 +46,17 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   }
   element('#model-bevel').valueAsNumber = 0.1;
   element('#model-array').valueAsNumber = 4;
+  element('#model-axis').value = 'z';
+  element('#model-flat').checked = true;
+  element('#model-wireframe').checked = true;
   element('#model-spacing').valueAsNumber = 2;
   element('#model-apply').onclick();
   assert.equal(model.children[0].count, 4);
   const instance = new T.Matrix4();
   model.children[0].getMatrixAt(3, instance);
-  assert.equal(instance.elements[12], 6);
+  assert.equal(instance.elements[14], 6);
+  assert.equal(model.children[0].material.flatShading, true);
+  assert.equal(model.children[0].material.wireframe, true);
   assert.equal(model.children[0].position.x, 2);
   assert.equal(model.children[0].rotation.y, Math.PI / 2);
   model.children[0].position.x = 2.5;
@@ -82,6 +88,15 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   assert.equal(model.children[2].material.metalness, 0);
   element('#model-undo').onclick();
   assert.equal(model.children.length, 2);
+  element('#model-search').value = 'kopie';
+  element('#model-search').oninput();
+  assert.equal(element('#model-search-results').options.length, 2);
+  element('#model-search-results').value = '1';
+  element('#model-search-results').onchange();
+  element('#model-focus').onclick();
+  assert.equal(focused, model.children[1]);
+  element('#model-reset-transform').onclick();
+  assert.deepEqual(model.children[1].position.toArray(), [0,0,0]);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);
   workspace.cleanup();
 });
@@ -122,4 +137,14 @@ test('extruded cube cap is raycastable and maps back to the source face', async 
   assert.equal(geometry.attributes.position.count, 84);
   geometry.dispose();
   material.dispose();
+});
+
+test('four added primitives generate usable geometry', async () => {
+  const {buildModelGeometry} = await import('../engine/modeling.mjs');
+  for (const shape of ['plane','capsule','tetrahedron','octahedron']) {
+    const geometry = buildModelGeometry({shape});
+    assert.ok(geometry.attributes.position.count >= 4);
+    assert.ok(geometry.attributes.normal.count >= 4);
+    geometry.dispose();
+  }
 });
