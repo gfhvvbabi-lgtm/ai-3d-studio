@@ -17,8 +17,10 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {levelProps} from './engine/level-props.mjs?v=outline1';
-import {buildModeling} from './engine/modeling.mjs?v=outline1';
+import {levelProps} from './engine/level-props.mjs?v=character1';
+import {buildModeling, createModelMesh, parseModel} from './engine/modeling.mjs?v=character1';
+import {characterParts, buildCharacter, poseClip} from './engine/character.mjs';
+import {createProjectLibrary} from './engine/project-library.mjs?v=worldkit1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -148,7 +150,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='character'||project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -177,6 +179,8 @@ function setTurntable(active) {
 
 function activateProject(id, label) {
   setTurntable(false);
+  $('character-panel').hidden = id !== 'character';
+  if (id === 'character') $('character-panel').open = true;
   $('hyper-panel').hidden = id !== 'sportcar';
   if (id === 'sportcar') $('hyper-panel').open = true;
   grid.visible = id === 'test' || (id === 'modeling' && $('model-lighting').value === 'workshop');
@@ -201,6 +205,26 @@ function activateProject(id, label) {
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
 
+let characterDesign = '';
+const poseRoles = ['head','torso','armL','armR','legL','legR'];
+const poseStorageKey = 'ai-3d-studio.character-poses.v1';
+const customPoses = new Map();
+try {
+  const stored = JSON.parse(localStorage.getItem(poseStorageKey) ?? '{}');
+  for (const [id, motion] of Object.entries(stored)) {
+    if (validPose(motion?.pose,motion?.seconds)) customPoses.set(id,motion);
+  }
+} catch (error) { console.warn('Opgeslagen karakterbewegingen niet beschikbaar',error); }
+function validPose(pose,seconds) {
+  return pose && Number.isFinite(seconds) && seconds >= 0.25 && seconds <= 20 &&
+    poseRoles.every(role=>Number.isFinite(pose[role]) && Math.abs(pose[role])<=170) &&
+    poseRoles.some(role=>pose[role]!==0);
+}
+function refreshPoseFields() {
+  const stored = customPoses.get(characterDesign);
+  for (const role of poseRoles) $('pose-'+role).value = stored?.pose[role] ?? 0;
+  $('pose-seconds').value = stored?.seconds ?? 2;
+}
 function load(id) {
   if (exporting || importing) return;
   if (id === 'imported') {
@@ -215,6 +239,23 @@ function load(id) {
   scene.add(model);
   if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
+  } else if (id === 'character') {
+    const picker=$('character-design');
+    picker.replaceChildren(new Option('Robot — voorbeeld',''));
+    let source;
+    try {
+      const library=createProjectLibrary(localStorage,parseModel);
+      for (const design of library.list()) {
+        if (design.count) picker.add(new Option(design.name,design.id));
+      }
+      source=characterDesign ? library.get(characterDesign) : null;
+    } catch (error) { console.warn('Projectbibliotheek niet beschikbaar',error); }
+    picker.value=source ? characterDesign : '';
+    clips=buildCharacter(model,source?.objects ?? characterParts(),createModelMesh);
+    const stored = customPoses.get(characterDesign);
+    if (stored) clips.push(poseClip(model,stored.pose,stored.seconds));
+    refreshPoseFields();
+    mixer=new T.AnimationMixer(model);
   } else if (id === 'sportcar') {
     clips = buildHyperGT({model});
     mixer = new T.AnimationMixer(model);
@@ -246,7 +287,7 @@ function load(id) {
     });
     cleanup = level.cleanup;
   } else if (id === 'modeling') {
-    modeling = buildModeling({model, say, refresh: listParts, selectObject: select, frame: object => fit(object ?? model), isBusy: () => importing || exporting});
+    modeling = buildModeling({model, scene, say, refresh: listParts, selectObject: select, frame: object => fit(object ?? model), isBusy: () => importing || exporting});
     cleanup = modeling.cleanup;
     const generator = new T.PMREMGenerator(renderer);
     const room = new RoomEnvironment();
@@ -330,6 +371,24 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
+$('pose-build').onclick = () => {
+  if (project !== 'character' || importing || exporting) return;
+  const seconds = $('pose-seconds').valueAsNumber;
+  const pose = Object.fromEntries(poseRoles.map(role=>[role,$('pose-'+role).valueAsNumber]));
+  if (!validPose(pose,seconds)) return say('Kies minstens één hoek van −170° tot 170° en een duur van 0,25 tot 20 s.');
+  customPoses.set(characterDesign,{pose,seconds});
+  load('character');
+  $('anim').value = String(clips.length-1);
+  setAnim();
+  try {
+    localStorage.setItem(poseStorageKey,JSON.stringify(Object.fromEntries(customPoses)));
+  } catch (error) { say('Beweging speelt af. Lokaal opslaan mislukt: '+error.message); }
+};
+$('character-design').onchange = () => {
+  if (project !== 'character' || importing || exporting) return;
+  characterDesign = $('character-design').value;
+  load('character');
+};
 $('hyper-spin').onclick = () => {
   if (project === 'sportcar') setTurntable(!turntable);
 };
@@ -397,7 +456,7 @@ async function exportGlbScene() {
 $('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await exportGlbScene();const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
+const initialProject = ['character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
