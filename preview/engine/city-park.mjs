@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {buildHyperGT} from './hyper-gt.mjs?v=park1';
 import {buildOak} from './oak.mjs?v=park2';
 import {buildHeritageLantern} from './heritage-lantern.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -490,16 +491,55 @@ export function buildCityPark({model, exportGeometry = false}) {
     for (const light of lights) light.visible = lit;
   };
   setLanternsLit(false);
-  for(const [x,z,rotation,color] of [[73,337,0,0xdce5e7],[62,532,0,0x4f7085],[1058,23,Math.PI/2,0xd4e0de],[1470,382,0,0x385c72],[1298,994,Math.PI/2,0x304a60],[1480,1093,0,0xd2d8d6]]) {
-    const c=point(x,z);
-    box(city,x,z,.23,.88,.33,1.99,color,rotation);
-    box(city,x,z,.44,.74,.24,1.09,0x45535e,rotation);
-    box(city,x,z,.57,.68,.054,.68,color,rotation);
-    for(const vx of [-.42,.42]) for(const vz of [-.62,.62]) {
-      const p=new T.Vector3(vx,.15,vz).applyAxisAngle(up,rotation).add(c);
-      instance(city,boxGeo,p,.12,.25,.29,0x272d31,rotation);
-    }
+  const cars = group('Hyper GT sportwagens', 'vehicles');
+  const sourceCar = new T.Group();
+  buildHyperGT({model:sourceCar, showroom:false});
+  sourceCar.updateMatrixWorld(true);
+  const carTemplate = new T.Group();
+  const carParts = new Map(), sourceGeometry = new Set();
+  sourceCar.traverse(object => {
+    if (!object.isMesh) return;
+    sourceGeometry.add(object.geometry);
+    const geo = object.geometry.clone().applyMatrix4(object.matrixWorld);
+    const key = [object.material.id,Boolean(geo.index),Object.keys(geo.attributes).sort().join(',')].join(':');
+    if (!carParts.has(key)) carParts.set(key,{material:object.material,pieces:[]});
+    carParts.get(key).pieces.push(geo);
+  });
+  for (const {material:mat,pieces} of carParts.values()) {
+    const section = new T.Mesh(mergeGeometries(pieces),mat);
+    section.castShadow = section.receiveShadow = !mat.transparent;
+    carTemplate.add(section);
+    pieces.forEach(geo=>geo.dispose());
   }
+  sourceGeometry.forEach(geo=>geo.dispose());
+  const ground = new T.Box3().setFromObject(carTemplate).min.y;
+  const carsOnStreet = [
+    [73,337,0,0xe3e6e9], [62,532,0,0x45728d], [1058,23,Math.PI/2,0xb71124],
+    [1470,382,0,0x255872], [1298,994,Math.PI/2,0x273440], [1480,1093,0,0xd4d8db],
+  ];
+  const carScale = .43;
+  carsOnStreet.forEach(([x,z,rotation,color],index) => {
+    const car = carTemplate.clone();
+    car.name = 'Hyper GT ' + (index + 1);
+    car.position.copy(point(x,z,-.12-ground*carScale));
+    car.rotation.y = rotation;
+    car.scale.setScalar(carScale);
+    let paint;
+    car.traverse(object => {
+      if (object.material?.name !== 'Hyper GT lak') return;
+      if (!paint) {
+        paint = object.material.clone();
+        paint.color.setHex(color);
+      }
+      object.material = paint;
+    });
+    cars.add(car);
+  });
+  const unusedPaint = new Set();
+  carTemplate.traverse(object => {
+    if(object.material?.name === 'Hyper GT lak') unusedPaint.add(object.material);
+  });
+  unusedPaint.forEach(mat=>mat.dispose());
 
   // Keep the outlines available for later use by a game controller.
   model.userData.referenceMap.walkable = routes.map(route=>({

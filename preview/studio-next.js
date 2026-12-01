@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=4';
+import {buildCityPark} from './engine/city-park.mjs?v=5';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -16,7 +16,7 @@ import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs?v=p
 import {buildHeritageLantern} from './engine/heritage-lantern.mjs';
 import {buildTreeFrog} from './engine/tree-frog.mjs';
 import {buildGoldenDuck} from './engine/golden-duck.mjs';
-import {buildHyperGT} from './engine/hyper-gt.mjs';
+import {buildHyperGT} from './engine/hyper-gt.mjs?v=park1';
 import {buildPhysicsLab} from './engine/physics-lab.mjs';
 import {prepareMeshPicking} from './engine/fast-picking.mjs';
 import {buildRobot} from './robot.js';

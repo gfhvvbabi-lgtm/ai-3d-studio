@@ -37,11 +37,11 @@ function loft(stations, sample) {
   return skin(rows);
 }
 
-export function buildHyperGT({model}) {
+export function buildHyperGT({model, showroom = true}) {
   const group = name => { const object=new T.Group();object.name=name;model.add(object);return object; };
   const make = (color, properties={}) => new T.MeshStandardMaterial({color,...properties});
   const red = new T.MeshPhysicalMaterial({
-    color:0xb71124, metalness:0.66, roughness:0.24, clearcoat:1, clearcoatRoughness:0.13, side:T.DoubleSide,
+    name:'Hyper GT lak', color:0xb71124, metalness:0.66, roughness:0.24, clearcoat:1, clearcoatRoughness:0.13, side:T.DoubleSide,
   });
   const carbon = make(0x161b23,{metalness:0.32,roughness:0.37});
   const graphite = make(0x252c39,{metalness:0.68,roughness:0.32});
@@ -79,7 +79,6 @@ export function buildHyperGT({model}) {
   const cabin = group('Cabin');
   const rear = group('Rear wing / diffuser');
   const lights = group('Lights');
-  const platform = group('Presentatieplatform');
 
   const stations = [
     [-2.28,0.84,0.66],[-2.15,0.99,0.84],[-1.60,1.05,0.96],[-1.08,1.01,0.94],
@@ -201,10 +200,13 @@ export function buildHyperGT({model}) {
     caliper.rotation.x=0.32;
   }
 
-  const stageGeo=new T.CylinderGeometry(3.13,3.20,0.10,56);
-  mesh(platform,stageGeo,make(0x292f3b,{metalness:0.22,roughness:0.63}),[0,-0.052,0]);
-  const ringGeo=new T.TorusGeometry(2.98,0.013,6,56).rotateX(-Math.PI/2);
-  mesh(platform,ringGeo,make(0x596e8c,{metalness:0.62,roughness:0.36}),[0,-0.001,0]);
+  if (showroom) {
+    const platform = group('Presentatieplatform');
+    const stageGeo=new T.CylinderGeometry(3.13,3.20,0.10,56);
+    mesh(platform,stageGeo,make(0x292f3b,{metalness:0.22,roughness:0.63}),[0,-0.052,0]);
+    const ringGeo=new T.TorusGeometry(2.98,0.013,6,56).rotateX(-Math.PI/2);
+    mesh(platform,ringGeo,make(0x596e8c,{metalness:0.62,roughness:0.36}),[0,-0.001,0]);
+  }
   // Combine fixed box details by material, preserving the Inspector's logical groups.
   for (const section of [body,cabin,rear]) {
     const materials = new Map();
@@ -225,6 +227,8 @@ export function buildHyperGT({model}) {
       mesh(section,merged,material);
     }
   }
+
+  if (!showroom) return [];
 
   const track = (target, axis, times, angles) => {
     const rotation=new T.Quaternion();
