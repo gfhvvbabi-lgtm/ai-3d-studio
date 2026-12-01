@@ -10,7 +10,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=launchkit1';
-import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs?v=pose2';
+import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs?v=pose3';
 import {buildHeritageLantern} from './engine/heritage-lantern.mjs';
 import {buildTreeFrog} from './engine/tree-frog.mjs';
 import {buildGoldenDuck} from './engine/golden-duck.mjs';
