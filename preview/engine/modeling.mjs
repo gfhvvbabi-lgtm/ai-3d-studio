@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const key = 'ai-3d-studio.modeling.v1';
 const shapes = {
@@ -8,6 +9,12 @@ const shapes = {
   cone: () => new T.ConeGeometry(0.5, 1, 24),
   torus: () => new T.TorusGeometry(0.4, 0.12, 12, 32),
 };
+export function buildModelGeometry(object) {
+  return object.shape === 'box' && object.bevel > 0
+    ? new RoundedBoxGeometry(1, 1, 1, 3, object.bevel)
+    : shapes[object.shape]();
+}
+
 const axes = ['x', 'y', 'z'];
 
 export function parseModel(data) {
@@ -16,6 +23,10 @@ export function parseModel(data) {
   }
   for (const object of data.objects) {
     if (!object || !Object.hasOwn(shapes, object.shape) ||
+        (object.bevel !== undefined && (!Number.isFinite(object.bevel) || object.bevel < 0 ||
+          object.bevel > 0.49 || (object.shape !== 'box' && object.bevel !== 0))) ||
+        (object.array !== undefined && (!Number.isInteger(object.array) || object.array < 1 || object.array > 20)) ||
+        (object.spacing !== undefined && (!Number.isFinite(object.spacing) || object.spacing < 0.1 || object.spacing > 50)) ||
         typeof object.name !== 'string' || object.name.length > 60 ||
         !/^#[0-9a-f]{6}$/i.test(object.color) ||
         !['position', 'rotation', 'scale'].every(field =>
@@ -51,6 +62,10 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     if (!object) return;
     get('name').value = object.name;
     get('color').value = object.color;
+    get('bevel').disabled = object.shape !== 'box';
+    get('bevel').value = object.bevel ?? 0;
+    get('array').value = object.array ?? 1;
+    get('spacing').value = object.spacing ?? 1.25;
     for (const field of fields) axes.forEach((axis, i) => {
       get(field + '-' + axis).value = object[field][i];
     });
@@ -60,11 +75,21 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     model.clear();
     const old = rendered;
     for (const mesh of old) {
+      if (mesh.isInstancedMesh) mesh.dispose();
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
     const meshes = objects.map(object => {
-      const mesh = new T.Mesh(shapes[object.shape](), new T.MeshStandardMaterial({color: object.color}));
+      const geometry = buildModelGeometry(object);
+      const material = new T.MeshStandardMaterial({color: object.color});
+      const copies = object.array ?? 1;
+      const mesh = copies > 1 ? new T.InstancedMesh(geometry, material, copies) : new T.Mesh(geometry, material);
+      if (mesh.isInstancedMesh) {
+        const transform = new T.Matrix4();
+        for (let i = 0; i < copies; i++) mesh.setMatrixAt(i, transform.makeTranslation(i * (object.spacing ?? 1.25), 0, 0));
+        mesh.computeBoundingBox();
+        mesh.computeBoundingSphere();
+      }
       mesh.name = object.name;
       mesh.position.fromArray(object.position);
       mesh.rotation.set(...object.rotation.map(T.MathUtils.degToRad));
@@ -110,6 +135,9 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   };
   get('apply').onclick = () => {
     const object = {...objects[selected], name: get('name').value.trim() || 'Object', color: get('color').value};
+    if (Number.isFinite(get('bevel').valueAsNumber)) object.bevel = get('bevel').valueAsNumber;
+    if (Number.isFinite(get('array').valueAsNumber)) object.array = get('array').valueAsNumber;
+    if (Number.isFinite(get('spacing').valueAsNumber)) object.spacing = get('spacing').valueAsNumber;
     for (const field of fields) {
       object[field] = axes.map(axis => get(field + '-' + axis).valueAsNumber);
     }
