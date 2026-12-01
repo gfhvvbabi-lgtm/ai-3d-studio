@@ -147,19 +147,17 @@ function irisGeometry() {
   return geo;
 }
 
-export function buildTreeFrog({model}) {
+export function buildTreeFrog({model, gameplay = false}) {
   const group=(name,parent=model)=>{const item=new T.Group();item.name=name;parent.add(item);return item;};
-  const frog=group('Boomkikker'), habitat=group('Bosbodem');
+  const frog=group('Boomkikker');
   const skin=new T.MeshPhysicalMaterial({
     vertexColors:true,roughness:0.41,clearcoat:0.3,clearcoatRoughness:0.34,
   });
-  const greenSkin=new T.MeshPhysicalMaterial({color:0x76952d,roughness:0.4,clearcoat:0.28});
   const pad=new T.MeshStandardMaterial({color:0x788b3f,roughness:0.57});
   const line=new T.MeshStandardMaterial({color:0x382d1a,roughness:0.7});
   const rim=new T.MeshPhysicalMaterial({color:0x291e17,roughness:0.38,clearcoat:0.4});
   const iris=new T.MeshPhysicalMaterial({vertexColors:true,roughness:0.26,clearcoat:0.51});
   const pupil=new T.MeshPhysicalMaterial({color:0x130c10,roughness:0.13,clearcoat:1});
-  const dirt=new T.MeshStandardMaterial({vertexColors:true,roughness:0.93});
   const sphere=new T.SphereGeometry(1,28,18);
   const small=new T.SphereGeometry(1,16,10);
   const irisDisc=irisGeometry();
@@ -220,6 +218,9 @@ export function buildTreeFrog({model}) {
     digits(hind,[0.82,0.119,-0.57],5,0.33,0.30);
   }
 
+  if (gameplay) return frog;
+  const habitat=group('Bosbodem');
+  const dirt=new T.MeshStandardMaterial({vertexColors:true,roughness:0.93});
   const rock=new T.IcosahedronGeometry(1,10);
   const rockPoints=rock.attributes.position, rockColors=[];
   for(let i=0;i<rockPoints.count;i++){
