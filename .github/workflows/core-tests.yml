@@ -1,0 +1,25 @@
+name: Studio core tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock --ignore-scripts three@0.180.0
+      - run: node --test tests/*.test.mjs
+      - run: |
+          for f in *.js; do node --input-type=module --check < "$f" || exit; done
+          for f in engine/*.mjs; do node --check "$f" || exit; done
+      - run: |
+          python3 android/prepare-assets.py
+          grep -q 'src="./studio-v102.js"' android/app/src/main/assets/index.html
+          grep -q '"three":"./vendor/three/' android/app/src/main/assets/index.html
+          test -f android/app/src/main/assets/vendor/three/LICENSE
