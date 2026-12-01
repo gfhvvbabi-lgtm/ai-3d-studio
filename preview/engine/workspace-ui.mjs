@@ -92,6 +92,7 @@ export function mountWorkspace() {
     const play=get(id);
     const summary=play.closest('details').querySelector('summary');
     summary.after(play);
+    if (id === 'level-play') play.after(get('level-pause'),get('level-restart'));
   }
   work.append(...panelSource.children);
   panelSource.remove();

@@ -2,6 +2,7 @@ import * as T from 'three';
 
 const storageKey = 'ai-3d-studio.level.v1';
 const palette = {
+  enemy: ['Vijand',0.55,0.55,0.55,0xff715d],
   wall: ['Muur', 2, 1, 0.5, 0x64748b],
   block: ['Krat', 1, 1, 1, 0xa16207],
   spawn: ['Start', 0.6, 0.15, 0.6, 0x34d399],
@@ -36,38 +37,47 @@ const challenge = [
   {kind: 'wall', x: 5, z: -3, turn: 1},
   {kind: 'wall', x: 5, z: -5, turn: 1},
 ];
-const templates = {arena: starter, challenge, blank: starter.slice(0, 2)};
+const patrol = [
+  ...starter,
+  {kind:'enemy',x:0,z:2,turn:0},
+  {kind:'enemy',x:2,z:-3,turn:1},
+  {kind:'checkpoint',x:2,z:3,turn:0},
+];
+const templates = {arena: starter, challenge, patrol, blank: starter.slice(0, 2)};
 const neonLayout = [{"kind":"spawn","x":-4,"z":4,"turn":0},{"kind":"goal","x":5,"z":-5,"turn":0},{"kind":"coin","x":-4,"z":2,"turn":0},{"kind":"coin","x":-1,"z":4,"turn":0},{"kind":"coin","x":4,"z":4,"turn":0},{"kind":"coin","x":4,"z":1,"turn":0},{"kind":"coin","x":0,"z":0,"turn":0},{"kind":"coin","x":-4,"z":-2,"turn":0},{"kind":"coin","x":-1,"z":-4,"turn":0},{"kind":"coin","x":4,"z":-4,"turn":0},{"kind":"wall","x":-1,"z":2,"turn":0},{"kind":"wall","x":1,"z":2,"turn":0},{"kind":"wall","x":3,"z":2,"turn":0},{"kind":"wall","x":-3,"z":-1,"turn":0},{"kind":"wall","x":-1,"z":-1,"turn":0},{"kind":"wall","x":1,"z":-1,"turn":0},{"kind":"wall","x":0,"z":-3,"turn":0},{"kind":"wall","x":2,"z":-3,"turn":0},{"kind":"hazard","x":-4,"z":0,"turn":0},{"kind":"hazard","x":4,"z":-2,"turn":0},{"kind":"hazard","x":0,"z":3,"turn":0},{"kind":"hazard","x":2,"z":0,"turn":0},{"kind":"checkpoint","x":5,"z":0,"turn":0},{"kind":"checkpoint","x":-3,"z":-4,"turn":0},{"kind":"gate","x":5,"z":-3,"turn":0},{"kind":"block","x":-2,"z":4,"turn":0},{"kind":"block","x":3,"z":-5,"turn":0}];
 const solid = new Set(['wall', 'block', 'gate']);
 const lit = new Set(['spawn', 'goal', 'checkpoint', 'coin', 'gate', 'hazard']);
 
-function decode(data, props) {
+function decode(data, props, game) {
   const project = Array.isArray(data) ? {version: 1, items: data, limit: 0} : data;
   if (project?.version !== 1 || !Array.isArray(project.items) || project.items.length > 120 ||
-      !project.items.every(item => valid(item, props)) ||
+      !project.items.every(item => valid(item, props, game)) ||
+      (project.rules !== undefined && !game?.valid(project.rules,props)) ||
       (props && project.items.filter(item => item.kind === "prop").length > props.max) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
     throw new Error('Ongeldig levelbestand');
   }
   return project;
 }
 
-function valid(item, props) {
-  return item && (Object.hasOwn(palette, item.kind) || (item.kind === 'prop' && props?.valid(item))) &&
+function valid(item, props, game) {
+  return item && (item.kind !== 'enemy' || Boolean(game)) && (Object.hasOwn(palette, item.kind) || (item.kind === 'prop' && props?.valid(item))) &&
     [item.x, item.z].every(value => Number.isInteger(value) && Math.abs(value) <= 5) &&
     Number.isInteger(item.turn) && item.turn >= 0 && item.turn < 4;
 }
 
-function read(key, fallbackKey, neon, props) {
+function read(key, fallbackKeys, neon, props, game) {
   try {
-    return decode(JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(fallbackKey)), props);
+    const value = [key,...fallbackKeys].map(name=>localStorage.getItem(name)).find(value=>value!==null);
+    return decode(JSON.parse(value), props, game);
   } catch {
     return {version: 1, items: structuredClone(neon ? neonLayout : starter), limit: neon ? 75 : 0};
   }
 }
 
-export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false, props}) {
+export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false, props, game}) {
   const fallbackKey = neon ? storageKey + '.neon' : storageKey;
-  const key = props ? fallbackKey + '.props' : fallbackKey;
+  const propsKey = fallbackKey + '.props';
+  const key = game ? fallbackKey + '.game' : props ? propsKey : fallbackKey;
   const panel = document.getElementById('level-editor');
   const neonOption = new Option('NEON ESCAPE', 'neon');
   const templateSelect = panel.querySelector('#level-template');
@@ -90,7 +100,11 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   floor.receiveShadow = true;
   objects.name = 'Levelobjecten';
   model.add(floor, objects);
-  let {items, limit} = read(key, fallbackKey, neon, props);
+  const restored = read(key,[...(props?[propsKey]:[]),fallbackKey],neon,props,game);
+  let {items, limit} = restored;
+  let rules = restored.rules ?? game?.defaults;
+  const serialize = () => ({version:1,items,limit,...(rules ? {rules} : {})});
+  const requiredMet = () => rules?.requireCoins === false || grabbed.size >= coinCount();
   let selected = -1;
   const history = [];
   const pressed = new Map();
@@ -114,9 +128,14 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   model.add(tiles);
   player.position.y = 0.24;
   let playing = false;
+  let paused = false;
+  let avatar;
+  const enemies = [];
+  const pauseButton = panel.querySelector('#level-pause');
+  const restartButton = panel.querySelector('#level-restart');
   let finished = false;
   let animationTime = 0;
-  let respawn, elapsed, deaths, contactedHazard;
+  let respawn, elapsed, deaths, contactedHazard, invulnerability;
   let disposed = false;
   const coinCount = () => items.filter(item => item.kind === 'coin').length;
 
@@ -131,6 +150,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     }
     list.replaceChildren(new Option('Kies een object', '-1'));
     colliders.length = 0;
+    enemies.length = 0;
     timer.value = limit;
     for (const [index, item] of items.entries()) {
       if (item.kind === 'prop') {
@@ -142,9 +162,9 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       }
       const [label, w, h, d, baseColor] = palette[item.kind];
       const color = neon ? ({wall:0x536e9b,block:0x8e59b8,coin:0xffdc62,hazard:0xff184e,gate:0x00d9ff,goal:0x00ffca,spawn:0x00c98b,checkpoint:0xc084fc}[item.kind]) : baseColor;
-      const geometry = item.kind === 'coin' ? new T.OctahedronGeometry(0.24) : new T.BoxGeometry(w, h, d);
+      const geometry = item.kind === 'enemy' ? new T.IcosahedronGeometry(0.30) : item.kind === 'coin' ? new T.OctahedronGeometry(0.24) : new T.BoxGeometry(w, h, d);
       const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({
-        color, emissive: lit.has(item.kind) ? color : 0,
+        color:color ?? baseColor, emissive: item.kind === 'enemy' ? 0xb32923 : lit.has(item.kind) ? color : 0,
         emissiveIntensity: neon ? (item.kind === 'hazard' ? 1.25 : item.kind === 'coin' ? .85 : .5) : .32, metalness: item.kind === 'coin' ? 0.55 : 0.12,
         roughness: item.kind === 'coin' ? 0.28 : 0.65,
       }));
@@ -154,6 +174,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData = {role: item.kind};
       objects.add(mesh);
+      if (item.kind === 'enemy') enemies.push({item,mesh,distance:0,direction:1});
       list.add(new Option(mesh.name + ' · ' + item.x + ', ' + item.z, index));
       if (solid.has(item.kind)) {
         colliders.push([item.kind, item.x, item.z, (item.turn % 2 ? d : w) / 2, (item.turn % 2 ? w : d) / 2]);
@@ -169,7 +190,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function save() {
     try {
-      localStorage.setItem(key, JSON.stringify({version: 1, items, limit}));
+      localStorage.setItem(key, JSON.stringify(serialize()));
       say('Level opgeslagen op dit toestel');
     } catch {
       say('Opslag niet beschikbaar. Exporteer je level als GLB.');
@@ -179,7 +200,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function edit(change) {
     if (playing || isBusy()) return;
-    history.push({items: structuredClone(items), limit});
+    history.push({items: structuredClone(items), limit, rules});
     if (history.length > 30) history.shift();
     change();
     save();
@@ -187,7 +208,17 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function stop() {
     playing = false;
+    paused = false;
+    if (pauseButton) pauseButton.hidden = true;
+    if (restartButton) restartButton.hidden = true;
     pressed.clear();
+    if (avatar) {
+      player.remove(avatar.root);
+      avatar.cleanup();
+      avatar = null;
+    }
+    player.material.visible = true;
+    for (const enemy of enemies) enemy.mesh.position.set(enemy.item.x,0.275,enemy.item.z);
     model.remove(player);
     objects.children.forEach(mesh => { mesh.visible = true; });
     controls.hidden = hud.hidden = true;
@@ -210,8 +241,17 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     highlight(null);
     playing = true;
     finished = false;
+    paused = false;
+    if (pauseButton && game) {pauseButton.hidden=false;pauseButton.textContent='Pauze';}
+    if (restartButton && game) restartButton.hidden=false;
+    for (const enemy of enemies) {enemy.direction=1;enemy.distance=0;}
+    avatar = game?.buildAvatar(rules);
+    if (avatar) {
+      player.material.visible=false;
+      player.add(avatar.root);
+    }
     grabbed.clear();
-    elapsed = deaths = 0;
+    elapsed = deaths = invulnerability = 0;
     respawn = spawn;
     contactedHazard = null;
     player.position.x = spawn.x;
@@ -228,7 +268,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   const vectors = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]};
   const keys = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
   function keydown(event) {
-    if (!playing || !keys[event.key] || /^(INPUT|SELECT)$/.test(event.target.tagName)) return;
+    if (!playing || paused || !keys[event.key] || /^(INPUT|SELECT)$/.test(event.target.tagName)) return;
     event.preventDefault();
     pressed.set(event.key, keys[event.key]);
   }
@@ -237,18 +277,39 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function updateGates() {
     items.forEach((item, index) => {
-      if (item.kind === 'gate') objects.children[index].visible = grabbed.size < coinCount();
+      if (item.kind === 'gate') objects.children[index].visible = !requiredMet();
     });
   }
 
   function report() {
     const seconds = limit ? Math.max(0, Math.ceil(limit - elapsed)) : Math.floor(elapsed);
     const count = (neon ? 'Kristallen ' : 'Munten ') + grabbed.size + '/' + coinCount();
-    const label = count + ' · ' + seconds + ' s · Resets ' + deaths;
+    const lives = rules?.lives ? ' · Levens ' + Math.max(0,rules.lives-deaths) : '';
+    const label = count + ' · ' + seconds + ' s · Resets ' + deaths + lives + (paused ? ' · Pauze' : '');
     if (hud.textContent !== label) hud.textContent = label;
   }
 
+  function damage() {
+    const state = game?.loss(rules.lives,deaths) ?? {hits:deaths+1,finished:false};
+    deaths=state.hits;
+    invulnerability=game ? 0.85 : 0;
+    pressed.clear();
+    if (state.finished) {
+      finished=true;
+      report();
+      hud.textContent += ' · GAME OVER';
+      say('Game over. Geen levens meer.');
+    } else {
+      player.position.x=respawn.x;
+      player.position.z=respawn.z;
+      avatar?.update(0,0,0);
+      report();
+      say('Terug naar je laatste checkpoint');
+    }
+  }
+
   function tick(dt) {
+    if (paused) return;
     animationTime += dt;
     for (const mesh of objects.children) {
       if (mesh.userData.role !== 'coin' || !mesh.visible) continue;
@@ -257,6 +318,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     }
     if (!playing || finished) return;
     elapsed += dt;
+    invulnerability=Math.max(0,invulnerability-dt);
     report();
     if (limit && elapsed >= limit) {
       finished = true;
@@ -264,7 +326,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       if(neon) hud.textContent += ' · GAME OVER';
       return;
     }
-    if (!pressed.size) return;
+    if (!pressed.size && !enemies.length) {avatar?.update(0,0,0);return;}
     let dx = 0, dz = 0;
     for (const direction of new Set(pressed.values())) {
       const [x, z] = vectors[direction];
@@ -274,21 +336,34 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     const length = Math.hypot(dx, dz) || 1;
     const canMove = (x, z) => Math.abs(x) <= 5.75 && Math.abs(z) <= 5.75 &&
       !colliders.some(([kind, cx, cz, w, d]) =>
-        (kind !== 'gate' || grabbed.size < coinCount()) &&
+        (kind !== 'gate' || !requiredMet()) &&
         Math.abs(x - cx) < w + 0.24 && Math.abs(z - cz) < d + 0.24);
-    const x = player.position.x + dx / length * 3.4 * dt;
+    const prevX=player.position.x, prevZ=player.position.z;
+    const x = player.position.x + dx / length * (rules?.speed ?? 3.4) * dt;
     if (canMove(x, player.position.z)) player.position.x = x;
-    const z = player.position.z + dz / length * 3.4 * dt;
+    const z = player.position.z + dz / length * (rules?.speed ?? 3.4) * dt;
     if (canMove(player.position.x, z)) player.position.z = z;
+    avatar?.update(dt,player.position.x-prevX,player.position.z-prevZ);
+    for(const enemy of enemies) {
+      const alongX=enemy.item.turn%2===0;
+      const distance=enemy.distance+enemy.direction*dt*1.35;
+      const px=enemy.item.x+(alongX?distance:0);
+      const pz=enemy.item.z+(alongX?0:distance);
+      if (Math.abs(distance)>1.35 || !canMove(px,pz)) enemy.direction *= -1;
+      else {
+        enemy.distance=distance;
+        enemy.mesh.position.set(px,0.275,pz);
+      }
+      if (!invulnerability && Math.hypot(player.position.x-enemy.mesh.position.x,player.position.z-enemy.mesh.position.z)<0.48) {
+        damage();
+        return;
+      }
+    }
     const near = item => Math.hypot(player.position.x - item.x, player.position.z - item.z) < 0.54;
     const hazard = items.find(item => item.kind === 'hazard' && near(item));
-    if (hazard && hazard !== contactedHazard) {
+    if (!invulnerability && hazard && hazard !== contactedHazard) {
       contactedHazard = hazard;
-      player.position.x = respawn.x;
-      player.position.z = respawn.z;
-      deaths++;
-      report();
-      say('Terug naar je laatste checkpoint');
+      damage();
       return;
     }
     contactedHazard = hazard;
@@ -305,10 +380,11 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
         report();
       }
     }
-    if (items.every((item, index) => item.kind !== 'coin' || grabbed.has(index)) &&
+    if (requiredMet() &&
         items.some(item => item.kind === 'goal' && near(item))) {
       finished = true;
-      say(neon ? 'MISSIE VOLTOOID! Alle energiekristallen verzameld!' : 'Level voltooid! Alle munten verzameld.');
+      say(rules?.requireCoins === false ? 'Level voltooid! Finish bereikt.' :
+        neon ? 'MISSIE VOLTOOID! Alle energiekristallen verzameld!' : 'Level voltooid! Alle munten verzameld.');
       if(neon) hud.textContent += ' · GEWONNEN';
     }
   }
@@ -379,7 +455,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     const vector = vectors[action];
     if (vector) {
       const next = {...item, x: item.x + vector[0], z: item.z + vector[1]};
-      if (!valid(next, props)) return;
+      if (!valid(next, props, game)) return;
       if (items.some(other => other.x === next.x && other.z === next.z)) {
         return say('Dit vak is al bezet');
       }
@@ -398,7 +474,8 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   };
   undoButton.onclick = () => {
     if (!history.length || playing || isBusy()) return;
-    ({items, limit} = history.pop());
+    ({items, limit, rules} = history.pop());
+    syncRules();
     selected = -1;
     save();
   };
@@ -408,13 +485,18 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     timer.value = limit;
   };
   panel.querySelector('#level-load-template').onclick = () => edit(() => {
+    if (template.value === 'patrol' && !game) return;
+    if (template.value === 'patrol') {
+      rules={...game.defaults,lives:3,avatar:'robot'};
+      syncRules();
+    }
     items = structuredClone(template.value === 'neon' ? neonLayout : templates[template.value]);
     limit = template.value === 'neon' ? 75 : template.value === 'challenge' ? 45 : 0;
     selected = -1;
   });
   panel.querySelector('#level-save').onclick = () => {
     if (playing || isBusy()) return;
-    const data = JSON.stringify({version: 1, items, limit}, null, 2);
+    const data = JSON.stringify(serialize(), null, 2);
     const url = URL.createObjectURL(new Blob([data], {type: 'application/json'}));
     const link = document.createElement('a');
     link.href = url;
@@ -429,15 +511,56 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     if (!file || playing || isBusy()) return;
     try {
       if (file.size > (props ? 800000 : 100000)) throw new Error('Levelbestand is te groot');
-      const project = decode(JSON.parse(await file.text()), props);
+      const project = decode(JSON.parse(await file.text()), props, game);
       if (disposed || playing || isBusy()) return;
       edit(() => {
         ({items, limit} = project);
+        rules = project.rules ?? game?.defaults;
+        syncRules();
         selected = -1;
       });
     } catch (error) {
       if (!disposed) say('Openen mislukt: ' + error.message);
     }
+  };
+  const settingsPanel = panel.querySelector('#level-game-rules');
+  const field = id => panel.querySelector('#level-rule-'+id);
+  function syncRules() {
+    if (!game || !settingsPanel) return;
+    field('lives').value=rules.lives;
+    field('speed').value=rules.speed;
+    field('coins').checked=rules.requireCoins;
+    const picker=field('avatar');
+    picker.replaceChildren(new Option('Bal','ball'),new Option('Voorbeeldrobot','robot'));
+    for (const design of props?.list() ?? []) picker.add(new Option(design.name,'custom:'+design.id));
+    if(rules.avatar==='custom') picker.add(new Option(rules.asset.name+' (opgeslagen)','snapshot'));
+    picker.value=rules.avatar==='custom'?'snapshot':rules.avatar;
+  }
+  if (settingsPanel) settingsPanel.hidden=!game;
+  if (game && settingsPanel) {
+    syncRules();
+    field('apply').onclick=()=>{
+      const value=field('avatar').value;
+      const next={
+        lives:field('lives').valueAsNumber,speed:field('speed').valueAsNumber,
+        requireCoins:field('coins').checked,avatar:['ball','robot'].includes(value)?value:'custom',
+      };
+      if(next.avatar==='custom') next.asset=value==='snapshot'?rules.asset:props?.snapshot(value.slice(7));
+      if(!game.valid(next,props)) return say('Controleer levens, snelheid en het gekozen ontwerp.');
+      edit(()=>{rules=next;syncRules();});
+    };
+  }
+  if (pauseButton) pauseButton.onclick=()=>{
+    if(!playing || finished) return;
+    paused=!paused;
+    pressed.clear();
+    pauseButton.textContent=paused?'Hervat':'Pauze';
+    report();
+  };
+  if (restartButton) restartButton.onclick=()=>{
+    if(!playing || isBusy()) return;
+    stop();
+    start();
   };
   playButton.onclick = () => {
     if (isBusy()) return;
@@ -448,6 +571,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     } else start();
   };
   controls.onpointerdown = event => {
+    if (paused) return;
     const direction = event.target.dataset.move;
     if (!direction) return;
     event.target.setPointerCapture(event.pointerId);

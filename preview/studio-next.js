@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=gamekit1';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -9,7 +9,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {buildLevel} from './level-v101.js?v=worldkit2';
+import {buildLevel} from './level-v101.js?v=gamekit1';
 import {buildHyperGT} from './engine/hyper-gt.mjs';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
@@ -19,6 +19,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
+import {gameRules} from './engine/game-rules.mjs';
 import {levelProps} from './engine/level-props.mjs?v=character1';
 import {buildModeling, createModelMesh, parseModel} from './engine/modeling.mjs?v=character1';
 import {characterParts, buildCharacter, poseClip} from './engine/character.mjs';
@@ -295,7 +296,7 @@ function load(id) {
     let props;
     try { props = levelProps(localStorage); } catch (error) { console.warn('Projectbibliotheek niet beschikbaar', error); }
     level = buildLevel({
-      props,
+      props, game:gameRules,
       model, say, refresh: listParts, highlight: select, focusLevel: () => fit(model, true), neon: id === 'neon',
       isBusy: () => importing || exporting,
     });
