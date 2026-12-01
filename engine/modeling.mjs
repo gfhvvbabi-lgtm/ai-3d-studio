@@ -15,6 +15,24 @@ export function buildModelGeometry(object) {
     : shapes[object.shape]();
 }
 
+export function modelMaterial(object) {
+  const opacity = object.opacity ?? 1;
+  return new T.MeshStandardMaterial({
+    color: object.color, metalness: object.metalness ?? 0, roughness: object.roughness ?? 1,
+    opacity, transparent: opacity < 1, depthWrite: opacity === 1,
+  });
+}
+
+export function instanceOffsets(object) {
+  const result = [0];
+  const spacing = object.spacing ?? 1.25;
+  for (let i = 1; i < (object.array ?? 1); i++) {
+    result.push(i * spacing);
+    if (object.mirror) result.push(-i * spacing);
+  }
+  return result;
+}
+
 const axes = ['x', 'y', 'z'];
 
 export function parseModel(data) {
@@ -27,6 +45,9 @@ export function parseModel(data) {
           object.bevel > 0.49 || (object.shape !== 'box' && object.bevel !== 0))) ||
         (object.array !== undefined && (!Number.isInteger(object.array) || object.array < 1 || object.array > 20)) ||
         (object.spacing !== undefined && (!Number.isFinite(object.spacing) || object.spacing < 0.1 || object.spacing > 50)) ||
+        (object.mirror !== undefined && typeof object.mirror !== 'boolean') ||
+        !['metalness', 'roughness', 'opacity'].every(field => object[field] === undefined ||
+          (Number.isFinite(object[field]) && object[field] >= 0 && object[field] <= 1)) ||
         typeof object.name !== 'string' || object.name.length > 60 ||
         !/^#[0-9a-f]{6}$/i.test(object.color) ||
         !['position', 'rotation', 'scale'].every(field =>
@@ -62,6 +83,10 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     if (!object) return;
     get('name').value = object.name;
     get('color').value = object.color;
+    get('mirror').checked = object.mirror ?? false;
+    get('metalness').value = object.metalness ?? 0;
+    get('roughness').value = object.roughness ?? 1;
+    get('opacity').value = object.opacity ?? 1;
     get('bevel').disabled = object.shape !== 'box';
     get('bevel').value = object.bevel ?? 0;
     get('array').value = object.array ?? 1;
@@ -81,12 +106,15 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     }
     const meshes = objects.map(object => {
       const geometry = buildModelGeometry(object);
-      const material = new T.MeshStandardMaterial({color: object.color});
-      const copies = object.array ?? 1;
+      const material = modelMaterial(object);
+      const offsets = instanceOffsets(object);
+      const copies = offsets.length;
+      // Instanced transparent objects cannot sort their copies individually.
+      if (copies > 1 && material.transparent) material.forceSinglePass = true;
       const mesh = copies > 1 ? new T.InstancedMesh(geometry, material, copies) : new T.Mesh(geometry, material);
       if (mesh.isInstancedMesh) {
         const transform = new T.Matrix4();
-        for (let i = 0; i < copies; i++) mesh.setMatrixAt(i, transform.makeTranslation(i * (object.spacing ?? 1.25), 0, 0));
+        for (let i = 0; i < copies; i++) mesh.setMatrixAt(i, transform.makeTranslation(offsets[i], 0, 0));
         mesh.computeBoundingBox();
         mesh.computeBoundingSphere();
       }
@@ -135,6 +163,10 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   };
   get('apply').onclick = () => {
     const object = {...objects[selected], name: get('name').value.trim() || 'Object', color: get('color').value};
+    object.mirror = Boolean(get('mirror').checked);
+    for (const field of ['metalness', 'roughness', 'opacity']) {
+      if (Number.isFinite(get(field).valueAsNumber)) object[field] = get(field).valueAsNumber;
+    }
     if (Number.isFinite(get('bevel').valueAsNumber)) object.bevel = get('bevel').valueAsNumber;
     if (Number.isFinite(get('array').valueAsNumber)) object.array = get('array').valueAsNumber;
     if (Number.isFinite(get('spacing').valueAsNumber)) object.spacing = get('spacing').valueAsNumber;
@@ -192,6 +224,25 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
   return {
     render,
     selected(mesh) { select(model.children.indexOf(mesh)); },
+    commitTransform(mesh) {
+      const index = model.children.indexOf(mesh);
+      if (index < 0) return;
+      const original = objects[index];
+      const next = {
+        ...original,
+        position: mesh.position.toArray(),
+        rotation: [mesh.rotation.x, mesh.rotation.y, mesh.rotation.z].map(T.MathUtils.radToDeg),
+        scale: mesh.scale.toArray(),
+      };
+      try {
+        parseModel({version: 1, objects: [next]});
+        if (fields.every(field => next[field].every((value, i) => Math.abs(value - original[field][i]) < 1e-8))) return;
+        edit(objects.map((item, i) => i === index ? next : item), index);
+      } catch {
+        render(index);
+        say('Transformatie buiten bereik. Gebruik een positieve schaal.');
+      }
+    },
     cleanup() {
       disposed = true;
       panel.hidden = true;

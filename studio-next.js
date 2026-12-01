@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
@@ -14,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs';
+import {buildModeling} from './engine/modeling.mjs?v=tools3';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -24,6 +26,26 @@ try{
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.1,150);
 const renderer=new T.WebGLRenderer({antialias:true});renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;renderer.shadowMap.type=T.PCFSoftShadowMap;view.append(renderer.domElement);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.maxDistance=80;controls.minDistance=.5;
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSize(0.85);
+scene.add(gizmo.getHelper());
+let suppressViewportTap = false;
+gizmo.addEventListener('dragging-changed', event => { controls.enabled = !event.value; });
+gizmo.addEventListener('mouseDown', () => { suppressViewportTap = true; });
+gizmo.addEventListener('mouseUp', () => {
+  modeling?.commitTransform(gizmo.object);
+  queueMicrotask(() => { suppressViewportTap = false; });
+});
+function syncGizmo(object) {
+  const mode = $('model-gizmo').value;
+  if (!modeling || !object || mode === 'off') gizmo.detach();
+  else {
+    gizmo.setMode(mode);
+    gizmo.attach(object);
+  }
+}
+$('model-gizmo').onchange = () => syncGizmo(selected);
+
 const hemi=new T.HemisphereLight(0xdcecff,0x535039,.85);scene.add(hemi);
 const sun=new T.DirectionalLight(0xffe6c6,2.4);sun.position.set(-9,12,8);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,far:60});sun.shadow.normalBias=.025;scene.add(sun);
 const rim=new T.DirectionalLight(0x75baff,2);rim.position.set(5,6,-5);rim.visible=false;scene.add(rim);
@@ -57,7 +79,7 @@ function quality() {
 }
 
 function fit(obj,top=false){if(!obj)return;obj.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(obj);if(b.isEmpty())return;const center=b.getCenter(new T.Vector3()),radius=Math.max(.2,b.getBoundingSphere(new T.Sphere()).radius);const v=T.MathUtils.degToRad(camera.fov/2),h=Math.atan(Math.tan(v)*camera.aspect),d=radius/Math.sin(Math.min(v,h))*1.12;controls.target.copy(center);camera.position.copy(center).add(new T.Vector3(top?0:.65,top?1:.4,top?.001:1).normalize().multiplyScalar(d));controls.update()}
-function select(obj){modeling?.selected(obj);selected=obj;outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
+function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
 function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
@@ -124,6 +146,20 @@ function load(id) {
   } else if (id === 'modeling') {
     modeling = buildModeling({model, say, refresh: listParts, selectObject: select, frame: () => fit(model), isBusy: () => importing || exporting});
     cleanup = modeling.cleanup;
+    const generator = new T.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    try {
+      const environment = generator.fromScene(room, 0.04);
+      scene.environment = environment.texture;
+      cleanup = () => {
+        modeling.cleanup();
+        scene.environment = null;
+        environment.dispose();
+      };
+    } finally {
+      room.dispose();
+      generator.dispose();
+    }
     modeling.render();
   } else if (id === 'benchmark') {
     const target = Number($('bench-size').value);
@@ -188,7 +224,7 @@ const ray=new T.Raycaster(),pointer=new T.Vector2(),touches=new Set();let tap=nu
 renderer.domElement.addEventListener('pointerdown',e=>{touches.add(e.pointerId);if(touches.size===1)tap={id:e.pointerId,x:e.clientX,y:e.clientY};else tap=null});
 renderer.domElement.addEventListener('pointermove',e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null});
 renderer.domElement.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);tap=null});
-renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(!$('inspect').open||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null)});
+renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null)});
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};

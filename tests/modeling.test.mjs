@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {buildModeling, parseModel} from '../engine/modeling.mjs';
+import {buildModeling, parseModel, instanceOffsets, modelMaterial} from '../engine/modeling.mjs';
 
 test('modeling restores editable objects, applies transforms and supports undo/redo', () => {
   const elements = new Map(), storage = new Map();
@@ -34,6 +34,13 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   assert.equal(instance.elements[12], 6);
   assert.equal(model.children[0].position.x, 2);
   assert.equal(model.children[0].rotation.y, Math.PI / 2);
+  model.children[0].position.x = 2.5;
+  workspace.commitTransform(model.children[0]);
+  assert.equal(model.children[0].position.x, 2.5);
+  element('#model-undo').onclick();
+  assert.equal(model.children[0].position.x, 2);
+  element('#model-redo').onclick();
+  workspace.selected(model.children[0]);
   element('#model-duplicate').onclick();
   assert.equal(model.children.length, 2);
   element('#model-undo').onclick();
@@ -45,7 +52,7 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   workspace.render();
   assert.equal(model.children[0].scale.x, 2);
   assert.equal(model.children[0].count, 4);
-  assert.equal(model.children[1].position.x, 3);
+  assert.equal(model.children[1].position.x, 3.5);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);
   workspace.cleanup();
 });
@@ -61,4 +68,15 @@ test('rounded cube geometry and bounded modifiers preserve the editable project 
   for (const change of [{bevel: 0.5}, {array: 21}, {spacing: 0}, {shape: 'sphere'}]) {
     assert.throws(() => parseModel({version: 1, objects: [{...box, ...change}]}), /Ongeldig/);
   }
+});
+
+test('symmetric arrays share the center and PBR values survive serialization', () => {
+  const values = {array: 4, spacing: 2, mirror: true, metalness: 0.8, roughness: 0.3, opacity: 0.5};
+  assert.deepEqual(instanceOffsets(values), [0, 2, -2, 4, -4, 6, -6]);
+  const material = modelMaterial({...values, color: '#ffffff'});
+  assert.equal(material.metalness, 0.8);
+  assert.equal(material.roughness, 0.3);
+  assert.equal(material.opacity, 0.5);
+  assert.equal(material.transparent, true);
+  material.dispose();
 });
