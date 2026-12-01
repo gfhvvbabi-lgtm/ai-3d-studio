@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Box3, Vector3} from 'three';
-import {buildProp, levelProps, validProp} from '../engine/level-props.mjs';
+import {buildProp, levelProps, validProp, propFootprint} from '../engine/level-props.mjs';
 import {createProjectLibrary, legacyKey} from '../engine/project-library.mjs';
 import {parseModel} from '../engine/modeling.mjs';
 import {disposeScene} from '../engine/resources.mjs';
@@ -25,5 +25,13 @@ test('level snapshot stays independent and generated scenery fits a rotated tile
   assert.ok(Math.abs(center.x - 2) < 1e-8 && Math.abs(center.z + 1) < 1e-8);
   assert.ok(size.x <= 0.900001 && size.z <= 0.900001);
   assert.ok(bounds.min.y > 0);
+  const scaled = buildProp({...item, scale:2});
+  const footprint = propFootprint(scaled);
+  const original = propFootprint(scene);
+  for (let i=0; i<2; i++) assert.ok(Math.abs(footprint[i] - original[i]*2) < 1e-8);
+  assert.equal(validProp({...item,scale:0}),false);
+  assert.equal(validProp({...item,scale:2.6}),false);
+  assert.equal(validProp({...item,scale:2.5}),true);
   disposeScene(scene);
+  disposeScene(scaled);
 });
