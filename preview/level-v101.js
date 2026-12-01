@@ -43,15 +43,24 @@ const patrol = [
   {kind:'enemy',x:2,z:-3,turn:1},
   {kind:'checkpoint',x:2,z:3,turn:0},
 ];
-const templates = {arena: starter, challenge, patrol, blank: starter.slice(0, 2)};
+const energy = [
+  {kind:'spawn',x:-4,z:4,turn:0},{kind:'goal',x:4,z:-4,turn:0},
+  {kind:'coin',x:-4,z:-3,turn:0},{kind:'coin',x:0,z:0,turn:0},{kind:'coin',x:4,z:3,turn:0},
+  {kind:'gate',x:4,z:-2,turn:0},{kind:'checkpoint',x:3,z:2,turn:0},
+  {kind:'enemy',x:0,z:2,turn:0},{kind:'enemy',x:-2,z:-3,turn:1},
+  {kind:'wall',x:3,z:-3,turn:1},{kind:'wall',x:3,z:-5,turn:1},
+  {kind:'wall',x:5,z:-3,turn:1},{kind:'wall',x:5,z:-5,turn:1},
+];
+const templates = {arena: starter, challenge, patrol, energy, blank: starter.slice(0, 2)};
 const neonLayout = [{"kind":"spawn","x":-4,"z":4,"turn":0},{"kind":"goal","x":5,"z":-5,"turn":0},{"kind":"coin","x":-4,"z":2,"turn":0},{"kind":"coin","x":-1,"z":4,"turn":0},{"kind":"coin","x":4,"z":4,"turn":0},{"kind":"coin","x":4,"z":1,"turn":0},{"kind":"coin","x":0,"z":0,"turn":0},{"kind":"coin","x":-4,"z":-2,"turn":0},{"kind":"coin","x":-1,"z":-4,"turn":0},{"kind":"coin","x":4,"z":-4,"turn":0},{"kind":"wall","x":-1,"z":2,"turn":0},{"kind":"wall","x":1,"z":2,"turn":0},{"kind":"wall","x":3,"z":2,"turn":0},{"kind":"wall","x":-3,"z":-1,"turn":0},{"kind":"wall","x":-1,"z":-1,"turn":0},{"kind":"wall","x":1,"z":-1,"turn":0},{"kind":"wall","x":0,"z":-3,"turn":0},{"kind":"wall","x":2,"z":-3,"turn":0},{"kind":"hazard","x":-4,"z":0,"turn":0},{"kind":"hazard","x":4,"z":-2,"turn":0},{"kind":"hazard","x":0,"z":3,"turn":0},{"kind":"hazard","x":2,"z":0,"turn":0},{"kind":"checkpoint","x":5,"z":0,"turn":0},{"kind":"checkpoint","x":-3,"z":-4,"turn":0},{"kind":"gate","x":5,"z":-3,"turn":0},{"kind":"block","x":-2,"z":4,"turn":0},{"kind":"block","x":3,"z":-5,"turn":0}];
 const solid = new Set(['wall', 'block', 'gate']);
 const lit = new Set(['spawn', 'goal', 'checkpoint', 'coin', 'gate', 'hazard']);
 
-function decode(data, props, game) {
+function decode(data, props, game, extras) {
   const project = Array.isArray(data) ? {version: 1, items: data, limit: 0} : data;
   if (project?.version !== 1 || !Array.isArray(project.items) || project.items.length > 120 ||
       !project.items.every(item => valid(item, props, game)) ||
+      (project.events !== undefined && !extras?.validateEvents(project.events)) ||
       (project.rules !== undefined && !game?.valid(project.rules,props)) ||
       (props && project.items.filter(item => item.kind === "prop").length > props.max) || !Number.isInteger(project.limit) || project.limit < 0 || project.limit > 600) {
     throw new Error('Ongeldig levelbestand');
@@ -65,16 +74,16 @@ function valid(item, props, game) {
     Number.isInteger(item.turn) && item.turn >= 0 && item.turn < 4;
 }
 
-function read(key, fallbackKeys, neon, props, game) {
+function read(key, fallbackKeys, neon, props, game, extras) {
   try {
     const value = [key,...fallbackKeys].map(name=>localStorage.getItem(name)).find(value=>value!==null);
-    return decode(JSON.parse(value), props, game);
+    return decode(JSON.parse(value), props, game, extras);
   } catch {
     return {version: 1, items: structuredClone(neon ? neonLayout : starter), limit: neon ? 75 : 0};
   }
 }
 
-export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false, props, game}) {
+export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, neon = false, props, game, extras, sharedLevel}) {
   const fallbackKey = neon ? storageKey + '.neon' : storageKey;
   const propsKey = fallbackKey + '.props';
   const key = game ? fallbackKey + '.game' : props ? propsKey : fallbackKey;
@@ -100,10 +109,25 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   floor.receiveShadow = true;
   objects.name = 'Levelobjecten';
   model.add(floor, objects);
-  const restored = read(key,[...(props?[propsKey]:[]),fallbackKey],neon,props,game);
+  const restored = sharedLevel !== undefined ? decode(sharedLevel,props,game,extras) :
+    read(key,[...(props?[propsKey]:[]),fallbackKey],neon,props,game,extras);
+  const readonly = sharedLevel !== undefined;
   let {items, limit} = restored;
   let rules = restored.rules ?? game?.defaults;
-  const serialize = () => ({version:1,items,limit,...(rules ? {rules} : {})});
+  let eventRules = restored.events ?? [];
+  let score=0, bonusTime=0, gateOverride=false;
+  let muted=false;
+  const effects = extras?.gameEffects();
+  const eventMessage = panel.querySelector('#level-event-message');
+  const resultCard = panel.querySelector('#level-result');
+  const startInfo = panel.querySelector('#level-start-info');
+  function outcome(text) {
+    if(!extras || !resultCard)return;
+    resultCard.textContent=text;
+    resultCard.hidden=!text;
+  }
+  const serialize = () => ({version:1,items,limit,...(rules ? {rules} : {}),...(eventRules.length ? {events:eventRules} : {})});
+  const gateOpen = () => gateOverride || requiredMet();
   const requiredMet = () => rules?.requireCoins === false || grabbed.size >= coinCount();
   let selected = -1;
   const history = [];
@@ -199,8 +223,8 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   }
 
   function edit(change) {
-    if (playing || isBusy()) return;
-    history.push({items: structuredClone(items), limit, rules});
+    if (readonly || playing || isBusy()) return;
+    history.push({items: structuredClone(items), limit, rules, eventRules});
     if (history.length > 30) history.shift();
     change();
     save();
@@ -222,8 +246,12 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     model.remove(player);
     objects.children.forEach(mesh => { mesh.visible = true; });
     controls.hidden = hud.hidden = true;
-    placement.hidden = false;
-    playButton.textContent = 'Speeltest';
+    placement.hidden = readonly;
+    if(startInfo)startInfo.hidden=!readonly;
+    outcome('');
+    if (effects) {effects.reset();model.remove(effects.root);}
+    if (eventMessage) eventMessage.textContent='';
+    playButton.textContent = readonly ? 'Speel' : 'Speeltest';
   }
 
   function start() {
@@ -239,6 +267,10 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       return;
     }
     highlight(null);
+    if (!muted) extras?.beginGameAudio();
+    if (effects) model.add(effects.root);
+    score=0;bonusTime=0;gateOverride=false;
+    if (eventMessage) eventMessage.textContent='';
     playing = true;
     finished = false;
     paused = false;
@@ -258,9 +290,11 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     player.position.z = spawn.z;
     model.add(player);
     placement.hidden = true;
+    if(startInfo)startInfo.hidden=true;
+    outcome('');
     controls.hidden = hud.hidden = false;
     updateGates();
-    playButton.textContent = 'Stop test';
+    playButton.textContent = readonly ? 'Stop spel' : 'Stop test';
     focusLevel();
     report();
   }
@@ -277,21 +311,33 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function updateGates() {
     items.forEach((item, index) => {
-      if (item.kind === 'gate') objects.children[index].visible = !requiredMet();
+      if (item.kind === 'gate') objects.children[index].visible = !gateOpen();
     });
   }
 
   function report() {
-    const seconds = limit ? Math.max(0, Math.ceil(limit - elapsed)) : Math.floor(elapsed);
+    const seconds = limit ? Math.max(0, Math.ceil(limit + bonusTime - elapsed)) : Math.floor(elapsed);
     const count = (neon ? 'Kristallen ' : 'Munten ') + grabbed.size + '/' + coinCount();
     const lives = rules?.lives ? ' · Levens ' + Math.max(0,rules.lives-deaths) : '';
-    const label = count + ' · ' + seconds + ' s · Resets ' + deaths + lives + (paused ? ' · Pauze' : '');
+    const label = count + (extras?' · Score '+score:'') + ' · ' + seconds + ' s · Resets ' + deaths + lives + (paused ? ' · Pauze' : '');
     if (hud.textContent !== label) hud.textContent = label;
+  }
+
+  function fire(event) {
+    if (!extras) return;
+    effects.emit(event,player.position.x,player.position.z,muted);
+    for(const rule of extras.matchingEvents(eventRules,event,{hits:deaths,allCoins:grabbed.size>=coinCount()})){
+      if(rule.action==='message' && eventMessage) eventMessage.textContent=rule.value;
+      if(rule.action==='time' && limit) bonusTime=Math.min(999,bonusTime+rule.value);
+      if(rule.action==='score') score+=rule.value;
+      if(rule.action==='gate') {gateOverride=true;updateGates();}
+    }
   }
 
   function damage() {
     const state = game?.loss(rules.lives,deaths) ?? {hits:deaths+1,finished:false};
     deaths=state.hits;
+    fire('hit');
     invulnerability=game ? 0.85 : 0;
     pressed.clear();
     if (state.finished) {
@@ -299,6 +345,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       report();
       hud.textContent += ' · GAME OVER';
       say('Game over. Geen levens meer.');
+      outcome('Game over · Score '+score);
     } else {
       player.position.x=respawn.x;
       player.position.z=respawn.z;
@@ -310,6 +357,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
 
   function tick(dt) {
     if (paused) return;
+    effects?.tick(dt);
     animationTime += dt;
     for (const mesh of objects.children) {
       if (mesh.userData.role !== 'coin' || !mesh.visible) continue;
@@ -320,10 +368,11 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     elapsed += dt;
     invulnerability=Math.max(0,invulnerability-dt);
     report();
-    if (limit && elapsed >= limit) {
+    if (limit && elapsed >= limit + bonusTime) {
       finished = true;
       say(neon ? 'GAME OVER · Tijd voorbij! Stop en start opnieuw.' : 'Tijd voorbij. Stop en start de speeltest om opnieuw te proberen.');
       if(neon) hud.textContent += ' · GAME OVER';
+      outcome('Tijd voorbij · Score '+score);
       return;
     }
     if (!pressed.size && !enemies.length) {avatar?.update(0,0,0);return;}
@@ -336,7 +385,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     const length = Math.hypot(dx, dz) || 1;
     const canMove = (x, z) => Math.abs(x) <= 5.75 && Math.abs(z) <= 5.75 &&
       !colliders.some(([kind, cx, cz, w, d]) =>
-        (kind !== 'gate' || !requiredMet()) &&
+        (kind !== 'gate' || !gateOpen()) &&
         Math.abs(x - cx) < w + 0.24 && Math.abs(z - cz) < d + 0.24);
     const prevX=player.position.x, prevZ=player.position.z;
     const x = player.position.x + dx / length * (rules?.speed ?? 3.4) * dt;
@@ -371,10 +420,14 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     if (checkpoint && checkpoint !== respawn) {
       respawn = checkpoint;
       say('Checkpoint actief');
+      fire('checkpoint');
     }
     for (const [index, item] of items.entries()) {
       if (item.kind === 'coin' && !grabbed.has(index) && near(item)) {
         grabbed.add(index);
+        score+=100;
+        fire('coin');
+        if (grabbed.size===coinCount()) fire('lastCoin');
         objects.children[index].visible = false;
         updateGates();
         report();
@@ -385,7 +438,10 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       finished = true;
       say(rules?.requireCoins === false ? 'Level voltooid! Finish bereikt.' :
         neon ? 'MISSIE VOLTOOID! Alle energiekristallen verzameld!' : 'Level voltooid! Alle munten verzameld.');
-      if(neon) hud.textContent += ' · GEWONNEN';
+      fire('finish');
+      report();
+      hud.textContent += ' · GEWONNEN';
+      outcome('Gewonnen · Score '+score);
     }
   }
 
@@ -474,8 +530,9 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   };
   undoButton.onclick = () => {
     if (!history.length || playing || isBusy()) return;
-    ({items, limit, rules} = history.pop());
+    ({items, limit, rules, eventRules} = history.pop());
     syncRules();
+    syncEvents();
     selected = -1;
     save();
   };
@@ -485,13 +542,21 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     timer.value = limit;
   };
   panel.querySelector('#level-load-template').onclick = () => edit(() => {
-    if (template.value === 'patrol' && !game) return;
-    if (template.value === 'patrol') {
+    if ((template.value === 'patrol' && !game) || (template.value === 'energy' && !extras)) return;
+    if (template.value === 'patrol' || template.value === 'energy') {
       rules={...game.defaults,lives:3,avatar:'robot'};
       syncRules();
     }
+    if (template.value === 'energy') {
+      eventRules=[
+        {event:'lastCoin',condition:'allCoins',action:'message',value:'Alle energiecellen gevonden. De uitgang is open!'},
+        {event:'checkpoint',condition:'always',action:'time',value:10},
+        {event:'finish',condition:'noHit',action:'score',value:250},
+      ];
+      syncEvents();
+    }
     items = structuredClone(template.value === 'neon' ? neonLayout : templates[template.value]);
-    limit = template.value === 'neon' ? 75 : template.value === 'challenge' ? 45 : 0;
+    limit = template.value === 'neon' ? 75 : template.value === 'challenge' ? 45 : template.value === 'energy' ? 60 : 0;
     selected = -1;
   });
   panel.querySelector('#level-save').onclick = () => {
@@ -511,12 +576,14 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
     if (!file || playing || isBusy()) return;
     try {
       if (file.size > (props ? 800000 : 100000)) throw new Error('Levelbestand is te groot');
-      const project = decode(JSON.parse(await file.text()), props, game);
+      const project = decode(JSON.parse(await file.text()), props, game, extras);
       if (disposed || playing || isBusy()) return;
       edit(() => {
         ({items, limit} = project);
         rules = project.rules ?? game?.defaults;
+        eventRules = project.events ?? [];
         syncRules();
+        syncEvents();
         selected = -1;
       });
     } catch (error) {
@@ -548,6 +615,62 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       if(next.avatar==='custom') next.asset=value==='snapshot'?rules.asset:props?.snapshot(value.slice(7));
       if(!game.valid(next,props)) return say('Controleer levens, snelheid en het gekozen ontwerp.');
       edit(()=>{rules=next;syncRules();});
+    };
+  }
+  const eventPanel=panel.querySelector('#level-event-rules');
+  const eventField=id=>panel.querySelector('#level-event-'+id);
+  function syncEvents() {
+    if(!extras || !eventPanel)return;
+    const label=(field,value)=>Array.from(eventField(field).options).find(option=>option.value===value)?.textContent ?? value;
+    eventField('list').replaceChildren(...eventRules.map((rule,index)=>new Option(
+      label('when',rule.event)+' · '+label('do',rule.action),String(index))));
+    eventField('remove').disabled=eventRules.length===0;
+  }
+  if(eventPanel)eventPanel.hidden=!extras;
+  if(extras && eventPanel){
+    syncEvents();
+    eventField('add').onclick=()=>{
+      const action=eventField('do').value;
+      const value=eventField('value').value.trim();
+      const rule={event:eventField('when').value,condition:eventField('if').value,action,
+        value:action==='message'?value:action==='gate'?0:Number(value)};
+      if(!extras.validateEvents([...eventRules,rule]))return say('Gebruik maximaal acht geldige regels. Tijd en score vragen een getal van 1 tot 999.');
+      edit(()=>{eventRules=[...eventRules,rule];syncEvents();});
+    };
+    eventField('remove').onclick=()=>{
+      const index=Number(eventField('list').value);
+      edit(()=>{eventRules=eventRules.filter((_,i)=>i!==index);syncEvents();});
+    };
+    const share=panel.querySelector('#level-share');
+    const shareUrl=panel.querySelector('#level-share-url');
+    share.onclick=async()=>{
+      if(playing || isBusy() || readonly)return;
+      share.disabled=true;
+      try{
+        const token=await extras.encodeLevel(serialize());
+        if(disposed)return;
+        const url=new URL(location.pathname,location.origin);
+        url.searchParams.set('project',neon?'neon':'level');
+        url.searchParams.set('play','1');
+        url.hash='level='+token;
+        shareUrl.value=url.href;
+        shareUrl.hidden=false;
+        try {await navigator.clipboard.writeText(url.href);say('Speellink gekopieerd');}
+        catch {shareUrl.select();say('Selecteer en kopieer de speellink.');}
+      }catch(error){if(!disposed)say(error.message);}
+      finally{if(!disposed)share.disabled=false;}
+    };
+  }
+  const audioButton=panel.querySelector('#level-sound');
+  if(audioButton){
+    audioButton.hidden=!extras;
+    audioButton.textContent='Geluid aan';
+    audioButton.setAttribute('aria-pressed','true');
+    audioButton.onclick=()=>{
+      muted=!muted;
+      audioButton.textContent=muted?'Geluid uit':'Geluid aan';
+      audioButton.setAttribute('aria-pressed',String(!muted));
+      if(!muted)extras?.beginGameAudio();
     };
   }
   if (pauseButton) pauseButton.onclick=()=>{
@@ -584,6 +707,14 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
   window.addEventListener('blur', clear);
   panel.hidden = false;
   panel.open = true;
+  if(readonly){
+    placement.hidden=true;
+    playButton.textContent='Speel';
+    if(startInfo){
+      startInfo.hidden=false;
+      startInfo.textContent=rules?.requireCoins===false?'Bereik de finish.':'Verzamel alle munten en bereik de finish.';
+    }
+  }
   redraw();
   return {
     tick,
@@ -595,6 +726,7 @@ export function buildLevel({model, say, refresh, highlight, focusLevel, isBusy, 
       window.removeEventListener('keydown', keydown);
       window.removeEventListener('keyup', keyup);
       window.removeEventListener('blur', clear);
+      effects?.dispose();
       player.geometry.dispose();
       player.material.dispose();
     },

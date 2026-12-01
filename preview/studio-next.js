@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs?v=modules1';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=launchkit1';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -9,7 +9,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-import {buildLevel} from './level-v101.js?v=gamekit1';
+import {buildLevel} from './level-v101.js?v=launchkit1';
 import {buildHyperGT} from './engine/hyper-gt.mjs';
 import {buildPhysicsLab} from './engine/physics-lab.mjs';
 import {prepareMeshPicking} from './engine/fast-picking.mjs';
@@ -21,6 +21,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
+import {decodeLevel,gameExtras} from './engine/game-extras.mjs';
 import {gameRules} from './engine/game-rules.mjs';
 import {levelProps} from './engine/level-props.mjs?v=character1';
 import {buildModeling, createModelMesh, parseModel} from './engine/modeling.mjs?v=character1';
@@ -219,6 +220,7 @@ function activateProject(id, label) {
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
 
+let sharedLevel;
 let characterDesign = '';
 const poseRoles = ['head','torso','armL','armR','legL','legR'];
 const poseStorageKey = 'ai-3d-studio.character-poses.v1';
@@ -304,7 +306,7 @@ function load(id) {
     let props;
     try { props = levelProps(localStorage); } catch (error) { console.warn('Projectbibliotheek niet beschikbaar', error); }
     level = buildLevel({
-      props, game:gameRules,
+      props, game:gameRules, extras:gameExtras, sharedLevel,
       model, say, refresh: listParts, highlight: select, focusLevel: () => fit(model, true), neon: id === 'neon',
       isBusy: () => importing || exporting,
     });
@@ -484,8 +486,17 @@ $('oak-lighting').onchange=updateLighting;
 $('oak-wind').onclick=()=>{if(project!=='oak')return;if(action){$('anim').value='none';setAnim();$('oak-wind').textContent='Wind starten'}else{$('anim').value='0';setAnim();$('oak-wind').textContent='Wind stoppen'}};
 $('oak-spin').onclick=()=>{if(project==='oak')setTurntable(!turntable)};
 $('oak-trunk').onclick=()=>{if(project==='oak'){const trunk=model.children[0]?.children[0];select(trunk);fit(trunk)}};
-const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const params = new URLSearchParams(location.search);
+const requested = params.get('project');
+if (params.get('play')==='1') {
+  document.body.classList.add('studio-play-only');
+  const back=document.createElement('a');
+  back.href=location.pathname+'?project=level';
+  back.textContent='Naar de studio';
+  document.querySelector('header').append(back);
+  sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
+}
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
