@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {buildOak} from './oak.mjs?v=park1';
+import {buildOak} from './oak.mjs?v=park2';
 import {buildHeritageLantern} from './heritage-lantern.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 

@@ -49,7 +49,7 @@ export function buildOak({model,scene,renderer,park=false}){
   for(let i=0;i<10;i++){const a=i*TAU/10+range(-.16,.16),d=range(1.25,2.2),p=V(Math.cos(a),0,Math.sin(a));const curve=new T.CatmullRomCurve3([V(0,.48,0),p.clone().multiplyScalar(.6).add(V(0,.28,0)),p.clone().multiplyScalar(d*.65).add(V(0,.09,0)),p.clone().multiplyScalar(d).add(V(0,-.045,0))]);tube(base,curve,range(.14,.28),.012,park?5:12,park?5:16,a)}
   finishWood(base,root,'Stam en oppervlakkige wortels');
   const animated=[],dummy=new T.Object3D();
-  function addLeaf(arr,p,dir,size){const q=p.clone();dummy.position.copy(q);const axis=dir.clone().normalize();dummy.quaternion.setFromUnitVectors(V(0,1,0),axis);dummy.rotateY(range(0,TAU));dummy.rotateX(range(-.5,.5));dummy.scale.set(size*.63,size,size);dummy.updateMatrix();arr[Math.min(3,Math.floor(rand()*4))].push(dummy.matrix.clone());leafCount++}
+  function addLeaf(arr,p,dir,size){const q=p.clone();dummy.position.copy(q);const axis=dir.clone().normalize();dummy.quaternion.setFromUnitVectors(V(0,1,0),axis);dummy.rotateY(range(0,TAU));dummy.rotateX(range(-.5,.5));dummy.scale.set(size*(park?.82:.63),size,size);dummy.updateMatrix();arr[Math.min(3,Math.floor(rand()*4))].push(dummy.matrix.clone());leafCount++}
   function makeBranch(start,dir,len,bend){const mid=start.clone().addScaledVector(dir,len*.48).add(V(range(-.18,.18),len*.08,range(-.18,.18)));const end=start.clone().addScaledVector(dir,len).add(V(range(-.22,.22),bend,range(-.22,.22)));return new T.CatmullRomCurve3([start,mid,end])}
   const crownBranches=park?10:14;
   for(let i=0;i<crownBranches;i++){
@@ -72,7 +72,7 @@ export function buildOak({model,scene,renderer,park=false}){
           for(let m=0;m<(park?5:18);m++){
             const along=range(.12,1),p3=tip.getPointAt(along),angle=range(0,TAU),spread=range(.015,.23);
             const outward=V(Math.cos(angle),range(-.5,.65),Math.sin(angle)).normalize();
-            p3.addScaledVector(outward,spread);addLeaf(arr,p3,outward.addScaledVector(fd,.45),range(park?.36:.19,park?.65:.34));
+            p3.addScaledVector(outward,spread);addLeaf(arr,p3,outward.addScaledVector(fd,.45),range(park?.56:.19,park?.91:.34));
           }
         }
       }
