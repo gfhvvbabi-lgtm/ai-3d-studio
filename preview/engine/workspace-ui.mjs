@@ -176,7 +176,7 @@ export function mountWorkspace() {
     projectChanged(id, hasMotion) {
       setFocus(false);
       const isGame=['level','neon','garden'].includes(id);
-      const hasTools=isGame || ['lantern','frog','duck','physics','modeling','character','sportcar','oak','benchmark'].includes(id);
+      const hasTools=isGame || ['pose','lantern','frog','duck','physics','modeling','character','sportcar','oak','benchmark'].includes(id);
       tabs.hide('studio-work',!hasTools);
       tabs.hide('studio-motion',!hasMotion);
       tabs.show(hasTools ? 'studio-work' : 'studio-inspector');

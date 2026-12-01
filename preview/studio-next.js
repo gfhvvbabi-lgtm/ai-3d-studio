@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs?v=lantern1';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose1';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -10,6 +10,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=launchkit1';
+import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs';
 import {buildHeritageLantern} from './engine/heritage-lantern.mjs';
 import {buildTreeFrog} from './engine/tree-frog.mjs';
 import {buildGoldenDuck} from './engine/golden-duck.mjs';
@@ -99,19 +100,20 @@ const lightingPresets = {
 function updateLighting() {
   const lightMode = $('model-lighting').value;
   const preset = project === 'modeling' ? lightingPresets[lightMode] : project === 'oak' ? lightingPresets[$('oak-lighting').value] : null;
-  studioFloor.visible = project === 'oak' || Boolean(preset && lightMode !== 'workshop');
+  const portrait = project === 'pose';
+  studioFloor.visible = portrait || project === 'oak' || Boolean(preset && lightMode !== 'workshop');
   const carStudio = project === 'sportcar' && $('hyper-light').value === 'product';
   const frog = project === 'frog';
   const lanternProject = project === 'lantern';
-  const duckPreset = (project === 'duck' || frog) ? $('duck-light').value : null;
-  scene.background = new T.Color((duckPreset === 'studio' ? (frog?0x152420:0x1d2b37) : carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : lanternProject ? 0xd7dbe0 : 0x9db8c9));
+  const duckPreset = (project === 'duck' || frog || portrait) ? $('duck-light').value : null;
+  scene.background = new T.Color((duckPreset === 'studio' ? (portrait?0x72a294:frog?0x152420:0x1d2b37) : carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : lanternProject ? 0xd7dbe0 : 0x9db8c9));
   sun.color.setHex(preset?.sun ?? 0xffe6c6);
   rim.color.setHex(preset?.edge ?? 0x75baff);
-  sun.intensity = duckPreset === 'studio' ? (frog?1.95:3.1) : carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
+  sun.intensity = duckPreset === 'studio' ? (portrait?2.45:frog?1.95:3.1) : carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
   hemi.intensity = preset?.fill ?? (cinema ? 0.65 : night ? 0.45 : 0.85);
   rim.intensity = duckPreset === 'studio' ? (frog?1.15:1.7) : carStudio ? 2 : preset?.rim ?? 2;
   rim.visible = duckPreset === 'studio' || carStudio || (preset ? preset.rim > 0 : cinema);
-  scene.environmentIntensity = (duckPreset ? (duckPreset==='studio'?(frog?0.68:1.04):0.80) : carStudio ? 0.96 : project === 'sportcar' ? 0.79 : preset?.environment) ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
+  scene.environmentIntensity = (duckPreset ? (duckPreset==='studio'?(portrait?0.68:frog?0.68:1.04):0.80) : carStudio ? 0.96 : project === 'sportcar' ? 0.79 : preset?.environment) ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
   $('light').setAttribute('aria-pressed', String(night));
   $('cinema').setAttribute('aria-pressed', String(cinema));
 }
@@ -163,7 +165,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='pose'||project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -207,11 +209,12 @@ function activateProject(id, label) {
     $('lantern-light').textContent = 'Lamp uitzetten';
     $('lantern-light').setAttribute('aria-pressed','true');
   }
-  $('duck-panel').hidden = id !== 'duck' && id !== 'frog';
-  $('duck-panel').querySelector('summary').textContent = id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
+  $('duck-panel').hidden = id !== 'duck' && id !== 'frog' && id !== 'pose';
+  $('duck-panel').querySelector('summary').textContent = id === 'pose' ? 'Personage · gekruiste armen' : id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
   $('duck-motion').hidden = id !== 'duck';
-  $('frog-closeup').hidden = id !== 'frog';
-  if (id === 'duck' || id === 'frog') {
+  $('frog-closeup').hidden = id !== 'frog' && id !== 'pose';
+  $('frog-closeup').textContent = id === 'pose' ? 'Gezicht van dichtbij' : 'Oog van dichtbij';
+  if (id === 'duck' || id === 'frog' || id === 'pose') {
     $('duck-panel').open = true;
     $('duck-motion').textContent = 'Speel beweging';
   }
@@ -238,7 +241,8 @@ function activateProject(id, label) {
     camera.position.set(4, 3, 5);
     controls.target.set(0, 0.5, 0);
     controls.update();
-  } else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
+  } else if (id === 'pose') fit(model,false,[0.39,0.07,1]);
+  else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
   else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
   else if (id === 'duck') fit(model.getObjectByName('Gouden eend'),false,[0.95,0.32,1]);
   else if (id === 'sportcar') fit(model,false,[1.15,0.46,1]);
@@ -309,9 +313,10 @@ function load(id) {
     if (stored) clips.push(poseClip(model,stored.pose,stored.seconds));
     refreshPoseFields();
     mixer=new T.AnimationMixer(model);
-  } else if (id === 'sportcar' || id === 'duck' || id === 'frog' || id === 'lantern') {
+  } else if (id === 'sportcar' || id === 'duck' || id === 'frog' || id === 'lantern' || id === 'pose') {
     if (id === 'lantern') lantern = buildHeritageLantern({model});
     else if (id === 'frog') buildTreeFrog({model});
+    else if (id === 'pose') buildCrossedArmsCharacter({model});
     else {
       clips = id === 'duck' ? buildGoldenDuck({model}) : buildHyperGT({model});
       mixer = new T.AnimationMixer(model);
@@ -464,12 +469,13 @@ $('lantern-light').onclick = () => {
   control.textContent=lit?'Lamp uitzetten':'Lamp aanzetten';
 };
 $('duck-spin').onclick = () => {
-  if (project === 'duck' || project === 'frog') setTurntable(!turntable);
+  if (project === 'duck' || project === 'frog' || project === 'pose') setTurntable(!turntable);
 };
 $('frog-closeup').onclick = () => {
-  if (project !== 'frog') return;
+  if (project !== 'frog' && project !== 'pose') return;
   setTurntable(false);
-  fit(model.getObjectByName('Oog rechts'),false,[0.85,0.21,1]);
+  if (project === 'pose') fit(model.getObjectByName('Gezicht'),false,[0.19,0.03,1]);
+  else fit(model.getObjectByName('Oog rechts'),false,[0.85,0.21,1]);
 };
 $('duck-motion').onclick = () => {
   if (project !== 'duck') return;
@@ -556,7 +562,7 @@ if (params.get('play')==='1') {
   document.querySelector('header').append(back);
   sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
 }
-const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
