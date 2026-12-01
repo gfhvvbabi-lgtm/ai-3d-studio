@@ -16,7 +16,7 @@ import {AdaptiveQuality, summarizeFrames} from './engine/performance.mjs';
 import {applyRenderProfile} from './engine/render-settings.mjs';
 import {disposeScene} from './engine/resources.mjs';
 import {createBoxBatches} from './engine/static-instances.mjs';
-import {buildModeling} from './engine/modeling.mjs?v=tenkit1';
+import {buildModeling} from './engine/modeling.mjs?v=lightkit1';
 import {BenchmarkReport} from './engine/benchmark-report.mjs';
 import {BenchmarkRun, buildBenchmark} from './engine/benchmark.mjs';
 import {readLocalGlb} from './engine/glb.mjs';
@@ -58,6 +58,13 @@ $('model-gizmo').onchange = () => syncGizmo(selected);
 const hemi=new T.HemisphereLight(0xdcecff,0x535039,.85);scene.add(hemi);
 const sun=new T.DirectionalLight(0xffe6c6,2.4);sun.position.set(-9,12,8);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,far:60});sun.shadow.normalBias=.025;scene.add(sun);
 const rim=new T.DirectionalLight(0x75baff,2);rim.position.set(5,6,-5);rim.visible=false;scene.add(rim);
+const studioFloor = new T.Mesh(new T.PlaneGeometry(200, 200),
+  new T.ShadowMaterial({opacity:0.23}));
+studioFloor.rotation.x = -Math.PI / 2;
+studioFloor.position.y = -0.02;
+studioFloor.receiveShadow = true;
+studioFloor.visible = false;
+scene.add(studioFloor);
 const grid=new T.GridHelper(30,30);grid.visible=false;scene.add(grid);
 const outline=new T.BoxHelper(new T.Object3D(),0x38bdf8);outline.visible=false;outline.material.depthTest=false;outline.renderOrder=999;scene.add(outline);
 let level, modeling;
@@ -68,7 +75,33 @@ let benchmarkConfig;
 const benchmarkReport = new BenchmarkReport();
 const activeProfile = () => $('quality').value === 'adaptive' ? adaptive.profile : $('quality').value;
 function say(t){status.textContent=t}
-function updateLighting(){scene.background=new T.Color(cinema?0x101827:night||project==='neon'?0x17243d:0x9db8c9);sun.intensity=cinema?3:night?.25:2.4;hemi.intensity=cinema?.65:night?.45:.85;rim.visible=cinema;scene.environmentIntensity=night&&!cinema?.15:project==='robot'?.8:.35;$('light').setAttribute('aria-pressed',String(night));$('cinema').setAttribute('aria-pressed',String(cinema))}
+const lightingPresets = {
+  workshop: {background:0x9db8c9, key:2.4, fill:0.85, rim:0, sun:0xffe6c6, edge:0x75baff, environment:0.55},
+  product: {background:0x252d3b, key:3.2, fill:0.75, rim:1.55, sun:0xfff0df, edge:0xa5ccff, environment:0.95},
+  dusk: {background:0x171526, key:2.65, fill:0.42, rim:2.4, sun:0xffa45a, edge:0x6588ff, environment:0.48},
+  neon: {background:0x11131f, key:2.25, fill:0.45, rim:2.9, sun:0x78d8ff, edge:0xff78d3, environment:0.67},
+};
+
+function updateLighting() {
+  const lightMode = $('model-lighting').value;
+  const preset = project === 'modeling' ? lightingPresets[lightMode] : null;
+  studioFloor.visible = Boolean(preset && lightMode !== 'workshop');
+  scene.background = new T.Color(preset?.background ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : 0x9db8c9));
+  sun.color.setHex(preset?.sun ?? 0xffe6c6);
+  rim.color.setHex(preset?.edge ?? 0x75baff);
+  sun.intensity = preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
+  hemi.intensity = preset?.fill ?? (cinema ? 0.65 : night ? 0.45 : 0.85);
+  rim.intensity = preset?.rim ?? 2;
+  rim.visible = preset ? preset.rim > 0 : cinema;
+  scene.environmentIntensity = preset?.environment ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
+  $('light').setAttribute('aria-pressed', String(night));
+  $('cinema').setAttribute('aria-pressed', String(cinema));
+}
+$('model-lighting').onchange = () => {
+  if (project === 'modeling') grid.visible = $('model-lighting').value === 'workshop';
+  updateLighting();
+};
+
 function resize(){const w=Math.max(1,view.clientWidth),h=Math.max(1,view.clientHeight);renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(composer){composer.setPixelRatio(Math.min(renderer.getPixelRatio(),1.25));composer.setSize(w,h)}}
 function applyProfile(profile) {
   applyRenderProfile(renderer, sun, profile, window.devicePixelRatio || 1);
@@ -106,7 +139,7 @@ function dispose() {
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
 function activateProject(id, label) {
-  grid.visible = id === 'test' || id === 'modeling';
+  grid.visible = id === 'test' || (id === 'modeling' && $('model-lighting').value === 'workshop');
   $('benchmark').hidden = id !== 'benchmark';
   if (id === 'benchmark') $('benchmark').open = true;
   $('anim').replaceChildren(new Option('Stilstaan', 'none'), ...clips.map(
@@ -237,7 +270,23 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
-$('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
+async function exportGlbScene() {
+  if (project !== 'modeling') return new GLTFExporter().parseAsync(model, {binary:true, animations:clips});
+  const exportRoot = model.clone();
+  const copies = [];
+  try {
+    exportRoot.traverse(mesh => {
+      if (!mesh.material?.wireframe) return;
+      mesh.material = mesh.material.clone();
+      mesh.material.wireframe = false;
+      copies.push(mesh.material);
+    });
+    return await new GLTFExporter().parseAsync(exportRoot, {binary:true});
+  } finally {
+    copies.forEach(material => material.dispose());
+  }
+}
+$('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await exportGlbScene();const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
 const initialProject = ['level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
