@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
+import {bindOutline, outlineGeometry, validOutline} from './custom-shape.mjs';
 import {createProjectLibrary} from './project-library.mjs?v=worldkit1';
 const shapes = {
   box: () => new T.BoxGeometry(),
@@ -50,6 +51,7 @@ function extrudedBox(depths, baseWidths, capWidths) {
 }
 
 export function buildModelGeometry(object) {
+  if (object.shape === 'custom') return outlineGeometry(object.outline, object.depth);
   if (object.extrusions?.some(Boolean)) return extrudedBox(object.extrusions, object.baseWidths, object.capWidths);
   return object.shape === 'box' && object.bevel > 0
     ? new RoundedBoxGeometry(1, 1, 1, 3, object.bevel)
@@ -150,7 +152,8 @@ export function parseModel(data) {
     throw new Error('Ongeldig modelproject');
   }
   for (const object of data.objects) {
-    if (!object || !Object.hasOwn(shapes, object.shape) ||
+    if (!object || (!Object.hasOwn(shapes, object.shape) && object.shape !== 'custom') ||
+        (object.shape === 'custom' && !validOutline(object.outline, object.depth)) ||
         (object.extrusions !== undefined && (object.shape !== 'box' || !Array.isArray(object.extrusions) ||
           object.extrusions.length !== 6 || !object.extrusions.every(depth => Number.isFinite(depth) && depth >= 0 && depth <= 20) ||
           (object.bevel > 0 && object.extrusions.some(Boolean)))) ||
@@ -233,9 +236,25 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     get('project-status').textContent = storageWarning;
   }
 
+  const outlineTool = bindOutline({
+    get, say,
+    create(outline, depth) {
+      if (disposed || isBusy() || objects.length >= 200) return false;
+      edit([...objects, {shape:'custom', name:'Eigen vorm ' + (objects.length+1), color:'#589bc4',
+        outline, depth, position:[0,0,0], rotation:[0,0,0], scale:[1,1,1]}], objects.length);
+      return true;
+    },
+    update(object, outline, depth) {
+      if (disposed || isBusy() || objects[selected] !== object) return false;
+      edit(objects.map(item => item === object ? {...object, outline, depth} : item), selected);
+      return true;
+    },
+  });
+
   function select(index) {
     selected = index;
     const object = objects[index];
+    outlineTool.select(object);
     get('fields').disabled = !object;
     get('face-tools').hidden = object?.shape !== 'box';
     if (!object) return;
