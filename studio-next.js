@@ -120,7 +120,28 @@ function quality() {
   applyProfile($('quality').value === 'adaptive' ? adaptive.profile : $('quality').value);
 }
 
-function fit(obj,top=false){if(!obj)return;obj.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(obj);if(b.isEmpty())return;const center=b.getCenter(new T.Vector3()),radius=Math.max(.2,b.getBoundingSphere(new T.Sphere()).radius);const v=T.MathUtils.degToRad(camera.fov/2),h=Math.atan(Math.tan(v)*camera.aspect),d=radius/Math.sin(Math.min(v,h))*1.12;controls.target.copy(center);camera.position.copy(center).add(new T.Vector3(top?0:.65,top?1:.4,top?.001:1).normalize().multiplyScalar(d));controls.update()}
+const cameraAngles = {
+  threeQuarter: [0.65, 0.4, 1],
+  front: [0, 0, 1],
+  side: [1, 0, 0],
+  top: [0, 1, 0.001],
+};
+
+function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
+  if (!obj) return;
+  obj.updateWorldMatrix(true, true);
+  const bounds = new T.Box3().setFromObject(obj);
+  if (bounds.isEmpty()) return;
+  const center = bounds.getCenter(new T.Vector3());
+  const radius = Math.max(0.2, bounds.getBoundingSphere(new T.Sphere()).radius);
+  const vertical = T.MathUtils.degToRad(camera.fov / 2);
+  const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
+  const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 1.12;
+  controls.target.copy(center);
+  camera.position.copy(center).add(new T.Vector3(...(top ? cameraAngles.top : direction)).normalize().multiplyScalar(distance));
+  controls.update();
+}
+
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
 function listParts(){parts=[];if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
@@ -138,7 +159,17 @@ function dispose() {
 
 function syncAnim(){const active=!!action;$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
+let turntable = false;
+function setTurntable(active) {
+  turntable = active;
+  controls.autoRotate = active;
+  const button = $('model-turntable');
+  button.setAttribute('aria-pressed', String(active));
+  button.textContent = active ? 'Stop draaiplateau' : 'Start draaiplateau';
+}
+
 function activateProject(id, label) {
+  setTurntable(false);
   grid.visible = id === 'test' || (id === 'modeling' && $('model-lighting').value === 'workshop');
   $('benchmark').hidden = id !== 'benchmark';
   if (id === 'benchmark') $('benchmark').open = true;
@@ -270,6 +301,46 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
+$('model-turntable').onclick = () => {
+  if (project !== 'modeling' || !model.children.length) return say('Voeg eerst een object toe.');
+  if (!turntable) fit(model);
+  setTurntable(!turntable);
+};
+$('model-turn-speed').onchange = () => {
+  controls.autoRotateSpeed = Number($('model-turn-speed').value);
+};
+controls.autoRotateSpeed = Number($('model-turn-speed').value);
+$('model-angle').onchange = () => {
+  if (project !== 'modeling') return;
+  setTurntable(false);
+  fit(model, false, cameraAngles[$('model-angle').value]);
+};
+$('model-png').onclick = () => {
+  if (project !== 'modeling' || !model.children.length) return say('Voeg eerst een object toe.');
+  if (contextLost) return say('PNG-export wacht op herstel van de grafische context.');
+  const helpers = [grid, outline, gizmo.getHelper()];
+  const visibility = helpers.map(object => object.visible);
+  helpers.forEach(object => { object.visible = false; });
+  try {
+    if (cinema && composer && !($('quality').value === 'adaptive' && adaptive.profile === 'low')) {
+      composer.render();
+    } else renderer.render(scene, camera);
+    renderer.domElement.toBlob(blob => {
+      if (!blob) return say('PNG maken mislukt.');
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'studio-ontwerp.png';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      say('PNG aangemaakt');
+    }, 'image/png');
+  } catch (error) {
+    say('PNG-export mislukt: ' + error.message);
+  } finally {
+    helpers.forEach((object, index) => { object.visible = visibility[index]; });
+  }
+};
 async function exportGlbScene() {
   if (project !== 'modeling') return new GLTFExporter().parseAsync(model, {binary:true, animations:clips});
   const exportRoot = model.clone();
@@ -379,7 +450,8 @@ renderer.setAnimationLoop(timestamp => {
   const dt = Math.min(frame / 1000, 0.05);
   mixer?.update(dt);
   level?.tick(dt);
-  controls.update();
+  controls.autoRotate = turntable && !gizmo.dragging;
+  controls.update(dt);
   benchmark?.update(camera);
   if (selected) outline.update();
   renderer.info.reset();
