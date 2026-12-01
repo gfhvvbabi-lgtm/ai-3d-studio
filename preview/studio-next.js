@@ -1,3 +1,4 @@
+import {buildMushroomScout} from './engine/mushroom-scout.mjs';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
@@ -100,7 +101,7 @@ const lightingPresets = {
 function updateLighting() {
   const lightMode = $('model-lighting').value;
   const preset = project === 'modeling' ? lightingPresets[lightMode] : project === 'oak' ? lightingPresets[$('oak-lighting').value] : null;
-  const portrait = project === 'pose';
+  const portrait = project === 'pose' || project === 'mushroom';
   studioFloor.visible = portrait || project === 'oak' || Boolean(preset && lightMode !== 'workshop');
   const carStudio = project === 'sportcar' && $('hyper-light').value === 'product';
   const frog = project === 'frog';
@@ -165,7 +166,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='pose'||project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='mushroom'||project==='pose'||project==='lantern'||project==='duck'||project==='frog'){model.traverse(o=>{if(o.isGroup&&o!==model&&o.name)parts.push(o)})}else if(project==='character'){model.traverse(o=>{if(o.isGroup&&o.name.startsWith('Rig_'))parts.push(o)})}else if(project==='oak'){parts=model.children[0]?.children.slice() ?? [];}else if(project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -209,13 +210,13 @@ function activateProject(id, label) {
     $('lantern-light').textContent = 'Lamp uitzetten';
     $('lantern-light').setAttribute('aria-pressed','true');
   }
-  $('duck-panel').hidden = id !== 'duck' && id !== 'frog' && id !== 'pose';
-  $('duck-panel').querySelector('summary').textContent = id === 'pose' ? 'Personage · gekruiste armen' : id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
+  $('duck-panel').hidden = !['duck','frog','pose','mushroom'].includes(id);
+  $('duck-panel').querySelector('summary').textContent = id === 'mushroom' ? 'Spoorzoeker · paddenstoelpersonage' : id === 'pose' ? 'Personage · gekruiste armen' : id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
   $('duck-motion').hidden = id !== 'duck';
   $('portrait-angle').hidden = id !== 'pose';
-  $('frog-closeup').hidden = id !== 'frog' && id !== 'pose';
-  $('frog-closeup').textContent = id === 'pose' ? 'Gezicht van dichtbij' : 'Oog van dichtbij';
-  if (id === 'duck' || id === 'frog' || id === 'pose') {
+  $('frog-closeup').hidden = !['frog','pose','mushroom'].includes(id);
+  $('frog-closeup').textContent = id !== 'frog' ? 'Gezicht van dichtbij' : 'Oog van dichtbij';
+  if (['duck','frog','pose','mushroom'].includes(id)) {
     $('duck-panel').open = true;
     $('duck-motion').textContent = 'Speel beweging';
   }
@@ -243,6 +244,7 @@ function activateProject(id, label) {
     controls.target.set(0, 0.5, 0);
     controls.update();
   } else if (id === 'pose') fit(model,false,[-0.60,0.09,1]);
+  else if (id === 'mushroom') fit(model,false,[0.25,0.07,1]);
   else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
   else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
   else if (id === 'duck') fit(model.getObjectByName('Gouden eend'),false,[0.95,0.32,1]);
@@ -314,10 +316,11 @@ function load(id) {
     if (stored) clips.push(poseClip(model,stored.pose,stored.seconds));
     refreshPoseFields();
     mixer=new T.AnimationMixer(model);
-  } else if (id === 'sportcar' || id === 'duck' || id === 'frog' || id === 'lantern' || id === 'pose') {
+  } else if (id === 'sportcar' || id === 'duck' || id === 'frog' || id === 'lantern' || id === 'pose' || id === 'mushroom') {
     if (id === 'lantern') lantern = buildHeritageLantern({model});
     else if (id === 'frog') buildTreeFrog({model});
     else if (id === 'pose') buildCrossedArmsCharacter({model});
+    else if (id === 'mushroom') buildMushroomScout({model});
     else {
       clips = id === 'duck' ? buildGoldenDuck({model}) : buildHyperGT({model});
       mixer = new T.AnimationMixer(model);
@@ -470,7 +473,7 @@ $('lantern-light').onclick = () => {
   control.textContent=lit?'Lamp uitzetten':'Lamp aanzetten';
 };
 $('duck-spin').onclick = () => {
-  if (project === 'duck' || project === 'frog' || project === 'pose') setTurntable(!turntable);
+  if (['duck','frog','pose','mushroom'].includes(project)) setTurntable(!turntable);
 };
 $('portrait-angle').onclick = () => {
   if (project !== 'pose') return;
@@ -478,9 +481,10 @@ $('portrait-angle').onclick = () => {
   fit(model,false,[-0.60,0.09,1]);
 };
 $('frog-closeup').onclick = () => {
-  if (project !== 'frog' && project !== 'pose') return;
+  if (!['frog','pose','mushroom'].includes(project)) return;
   setTurntable(false);
   if (project === 'pose') fit(model.getObjectByName('Gezicht'),false,[-0.46,0.06,1]);
+  else if (project === 'mushroom') fit(model.getObjectByName('Gezicht'),false,[.25,.04,1]);
   else fit(model.getObjectByName('Oog rechts'),false,[0.85,0.21,1]);
 };
 $('duck-motion').onclick = () => {
@@ -568,7 +572,7 @@ if (params.get('play')==='1') {
   document.querySelector('header').append(back);
   sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
 }
-const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['mushroom','pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
