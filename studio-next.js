@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs?v=gamekit1';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=modules1';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -11,6 +11,8 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=gamekit1';
 import {buildHyperGT} from './engine/hyper-gt.mjs';
+import {buildPhysicsLab} from './engine/physics-lab.mjs';
+import {prepareMeshPicking} from './engine/fast-picking.mjs';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
 import {buildGardenGame} from './garden-game.js';
@@ -182,6 +184,9 @@ function setTurntable(active) {
 
 function activateProject(id, label) {
   setTurntable(false);
+  $('physics-panel').hidden = id !== 'physics';
+  if (id === 'physics') $('physics-panel').open = true;
+  if (id !== 'benchmark') prepareMeshPicking(model);
   $('character-panel').hidden = id !== 'character';
   if (id === 'character') $('character-panel').open = true;
   $('hyper-panel').hidden = id !== 'sportcar';
@@ -243,6 +248,9 @@ function load(id) {
   scene.add(model);
   if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
+  } else if (id === 'physics') {
+    level = buildPhysicsLab({model,say,refresh:listParts});
+    cleanup = level.cleanup;
   } else if (id === 'character') {
     const picker=$('character-design');
     picker.replaceChildren(new Option('Robot — voorbeeld',''));
@@ -367,11 +375,13 @@ fileInput.onchange = async () => {
 };
 
 $('part').onchange=()=>select(parts.find(o=>o.uuid===$('part').value));$('focus').onclick=()=>fit(selected);$('clear').onclick=()=>select(null);
-const ray=new T.Raycaster(),pointer=new T.Vector2(),touches=new Set();let tap=null;
+const ray=new T.Raycaster(),pointer=new T.Vector2(),touches=new Set();
+ray.firstHitOnly=true;
+let tap=null;
 renderer.domElement.addEventListener('pointerdown',e=>{touches.add(e.pointerId);if(touches.size===1)tap={id:e.pointerId,x:e.clientX,y:e.clientY};else tap=null});
 renderer.domElement.addEventListener('pointermove',e=>{if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>9)tap=null});
 renderer.domElement.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);tap=null});
-renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null);modeling?.pickFace(hit)});
+renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);if(project!=='benchmark')prepareMeshPicking(model);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null);modeling?.pickFace(hit)});
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
@@ -442,7 +452,7 @@ $('model-png').onclick = () => {
   }
 };
 async function exportGlbScene() {
-  if (project !== 'modeling') return new GLTFExporter().parseAsync(model, {binary:true, animations:clips});
+  if (project !== 'modeling') return new GLTFExporter().parseAsync(project==='physics'?model.clone():model, {binary:true, animations:clips});
   const exportRoot = model.clone();
   const copies = [];
   try {
@@ -460,7 +470,7 @@ async function exportGlbScene() {
 $('export').onclick=async()=>{if(exporting||importing)return;if(project==='benchmark'){say('Open een project voor GLB-export');return;}if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await exportGlbScene();const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
+const initialProject = ['physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;

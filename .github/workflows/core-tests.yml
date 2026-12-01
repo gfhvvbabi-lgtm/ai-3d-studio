@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --no-package-lock --ignore-scripts three@0.180.0 manifold-3d@3.5.5
+      - run: npm install --no-save --no-package-lock --ignore-scripts three@0.180.0 manifold-3d@3.5.5 @dimforge/rapier3d-compat@0.21.0 three-mesh-bvh@0.9.5
       - run: node --test tests/*.test.mjs
       - run: |
           for f in *.js; do node --input-type=module --check < "$f" || exit; done
