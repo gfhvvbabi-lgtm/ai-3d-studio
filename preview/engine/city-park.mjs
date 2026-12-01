@@ -328,10 +328,11 @@ export function buildCityPark({model, exportGeometry = false}) {
   marking(court,ellipse(322,745,22,22,64));
   marking(court,[[322,673],[322,817]]);
   marking(court,[[200,673],[444,673],[444,817],[200,817],[200,673]]);
-  for(const [[ax,az],[bx,bz]] of [
+  const courtFence = [
     [[174,649],[471,649]],[[174,649],[174,848]],[[471,649],[471,848]],
     [[174,848],[285,848]],[[337,848],[471,848]],
-  ]) {
+  ];
+  for(const [[ax,az],[bx,bz]] of courtFence) {
     const len=Math.hypot(bx-ax,bz-az), n=Math.ceil(len/24);
     for(let j=0;j<=n;j++) {
       const f=j/n,x=ramp(ax,bx,f),z=ramp(az,bz,f);
@@ -405,7 +406,7 @@ export function buildCityPark({model, exportGeometry = false}) {
     }
   });
   const growth = random(15951);
-  const transforms = [];
+  const transforms = [], trunks = [];
   function placeOak(x,z,size) {
     stamp.position.copy(point(x,z,.105));
     stamp.rotation.set(0,growth()*tau,0);
@@ -413,6 +414,7 @@ export function buildCityPark({model, exportGeometry = false}) {
     stamp.scale.set(width,size*ramp(.90,1.13,growth()),width);
     stamp.updateMatrix();
     transforms.push(stamp.matrix.clone());
+    trunks.push([stamp.position.x,stamp.position.z,.72*width]);
   }
   trees.forEach(([x,z],i)=>placeOak(x,z,[7,12,32,41].includes(i)?ramp(.44,.55,growth()):ramp(.28,.44,growth())));
   for(const z of [45,1055]) for(let x=200;x<1440;x+=130) {
@@ -547,6 +549,10 @@ export function buildCityPark({model, exportGeometry = false}) {
     width:route.width*SCALE,
     centerline:route.line.filter((_,i)=>i%5===0).map(([x,z])=>point(x,z,.137).toArray()),
   }));
+  model.userData.referenceMap.parkOutline = perimeter.map(([x,z])=>point(x,z).toArray());
+  model.userData.referenceMap.trunks = trunks;
+  model.userData.referenceMap.lampPosts = locations.map(([x,z])=>[point(x,z).x,point(x,z).z,.095]);
+  model.userData.referenceMap.barriers = courtFence.map(([[ax,az],[bx,bz]])=>[point(ax,az).x,point(ax,az).z,point(bx,bz).x,point(bx,bz).z]);
   model.userData.referenceMap.obstacles = [
     {name:'Vijver', role:'water', outline:pondOutline.map(([x,z])=>point(x,z,.15).toArray())},
     {name:'Paviljoen', role:'solid', outline:rect(267,185,383,267).map(([x,z])=>point(x,z,.15).toArray())},

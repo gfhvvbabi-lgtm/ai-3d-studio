@@ -1,4 +1,4 @@
-import {buildCityPark} from './engine/city-park.mjs?v=5';
+import {buildCityPark} from './engine/city-park.mjs?v=6';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -240,6 +240,7 @@ function activateProject(id, label) {
   listParts();
   updateLighting();
   const park = id === 'stadspark';
+  $('park-game-link').hidden = !park;
   controls.maxDistance = park ? 340 : id === 'benchmark' ? 350 : 80;
   camera.far = park || id === 'benchmark' ? 500 : 150;
   sun.position.set(...(park ? [-46,65,29] : [-9,12,8]));

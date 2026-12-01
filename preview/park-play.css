@@ -1,0 +1,25 @@
+:root{color-scheme:dark;font:16px system-ui;color:#f5f2e7;background:#172720;--panel:#172720e8;--border:#ffffff47}
+*{box-sizing:border-box}
+body{margin:0;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+#world,#touch{position:absolute;inset:0;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+header{position:absolute;top:max(env(safe-area-inset-top),12px);left:max(env(safe-area-inset-left),12px);right:max(env(safe-area-inset-right),12px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+header>div:first-child,.tools button,#jump,#stick{border:1px solid var(--border);background:var(--panel);box-shadow:0 3px 12px #0004}
+header>div:first-child{padding:9px 16px;border-radius:13px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(18px,4vw,25px)}
+header p{font-size:13px;color:#d4dfca}
+button{color:inherit;font:inherit;cursor:pointer;touch-action:none}
+.tools{display:flex;gap:8px;pointer-events:auto}
+.tools button{width:48px;height:48px;border-radius:12px;font-size:23px}
+#touch{pointer-events:none}
+#stick{position:absolute;pointer-events:auto;left:max(env(safe-area-inset-left),19px);bottom:max(env(safe-area-inset-bottom),24px);width:clamp(100px,25vw,132px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;touch-action:none}
+#thumb{width:47%;aspect-ratio:1;border-radius:50%;background:#c9d8b8;border:2px solid #fff9;box-shadow:0 3px 10px #0005;pointer-events:none}
+#jump{position:absolute;pointer-events:auto;right:max(env(safe-area-inset-right),22px);bottom:max(env(safe-area-inset-bottom),27px);width:76px;height:76px;border-radius:50%;font-weight:680;line-height:1}
+#jump span{display:block;font-size:27px;margin-bottom:3px}
+#jump:active{background:#527343}
+#overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,420px);text-align:center;padding:25px;border:1px solid var(--border);border-radius:20px;background:var(--panel);box-shadow:0 14px 60px #121e1188}
+#help{line-height:1.55;color:#d8dfcf;margin:12px 0}
+#start{min-height:48px;border-radius:11px;padding:8px 18px;font-weight:720;color:#1c2b21;background:#cbe1a6;border:0}
+@media (max-height:430px){#stick{width:94px;bottom:15px}#jump{bottom:15px;width:65px;height:65px}}
