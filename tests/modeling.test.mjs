@@ -97,6 +97,16 @@ test('modeling restores editable objects, applies transforms and supports undo/r
   assert.equal(focused, model.children[1]);
   element('#model-reset-transform').onclick();
   assert.deepEqual(model.children[1].position.toArray(), [0,0,0]);
+  element('#model-template').value = 'drone';
+  element('#model-add-template').onclick();
+  assert.equal(model.children.length, 34);
+  assert.equal(model.children.filter(mesh => mesh.name.startsWith('Rotorring')).length, 4);
+  const rotor = model.children.find(mesh => mesh.name.startsWith('Rotorring'));
+  assert.equal(rotor.rotation.x, Math.PI / 2);
+  const savedDrone = JSON.parse([...storage.values()][0]);
+  assert.equal(parseModel(savedDrone).length, 34);
+  element('#model-undo').onclick();
+  assert.equal(model.children.length, 2);
   assert.throws(() => parseModel({version: 1, objects: [{shape: 'constructor'}]}), /Ongeldig/);
   workspace.cleanup();
 });

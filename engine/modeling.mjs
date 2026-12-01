@@ -84,7 +84,48 @@ const presets = {
   translucent: {color:'#80c9ed', metalness:0, roughness:0.2, opacity:0.38},
 };
 
+function scoutDrone() {
+  const part = (name, shape, color, position, scale, surface = {}) =>
+    ({name, shape, color, position, scale, ...surface});
+  const shell = {bevel:0.14, metalness:0.52, roughness:0.31};
+  const alloy = {metalness:0.68, roughness:0.36};
+  const parts = [
+    part('Chassis', 'box', '#203451', [0,1.08,0], [1.32,0.42,1.72], shell),
+    part('Bovenplaat', 'box', '#adbbca', [0,1.36,-0.05], [1.04,0.19,1.37], shell),
+    part('Buikpantser', 'box', '#162133', [0,0.82,0.02], [1.02,0.22,1.24], shell),
+    part('Canopy', 'sphere', '#28445b', [0,1.5,0.28], [0.76,0.23,0.91],
+      {metalness:0.25, roughness:0.14}),
+    part('Sensorhuis', 'box', '#0d1926', [0,1.1,0.87], [0.72,0.27,0.3], shell),
+    part('Sensorlens', 'sphere', '#61d8e9', [0,1.1,1.04], [0.28,0.18,0.12],
+      {metalness:0.12, roughness:0.17}),
+  ];
+  for (const side of [-1,1]) {
+    const label = side < 0 ? 'links' : 'rechts';
+    parts.push(
+      part('Landingsrail ' + label, 'box', '#233444', [side*0.49,0.2,0], [0.18,0.15,1.5], shell),
+      part('Landingssteun ' + label, 'box', '#8594a8', [side*0.49,0.52,0], [0.16,0.56,0.38], shell),
+      part('Signaallijn ' + label, 'box', '#f9a35a', [side*0.57,1.24,0.04], [0.08,0.07,1.12], shell)
+    );
+    for (const end of [-1,1]) {
+      const suffix = label + (end > 0 ? ' voor' : ' achter');
+      const x = side*1.35, z = end*0.72;
+      parts.push(
+        part('Draagarm ' + suffix, 'box', '#556a81', [side*0.89,1.01,z], [0.94,0.15,0.17], shell),
+        part('Motor ' + suffix, 'cylinder', '#2e4257', [x,1.03,z], [0.41,0.28,0.41], alloy),
+        part('Rotorring ' + suffix, 'torus', '#91a5ba', [x,1.2,z], [1.06,1.06,0.65],
+          {...alloy, rotation:[90,0,0]}),
+        part('Rotorblad ' + suffix, 'box', '#223249', [x,1.21,z], [0.79,0.035,0.11],
+          {bevel:0.05, rotation:[0,end*27,0]}),
+        part('Motorkap ' + suffix, 'cylinder', end > 0 ? '#64bed0' : '#dc7955',
+          [x,1.25,z], [0.18,0.05,0.18], alloy)
+      );
+    }
+  }
+  return parts;
+}
+
 const templates = {
+  drone: scoutDrone(),
   stairs: Array.from({length: 5}, (_, i) => ({
     shape:'box', name:'Trede ' + (i + 1), color:'#a7a5a0', position:[0,(i+1)*0.15,i*0.55],
     scale:[1.6,(i+1)*0.3,0.55], bevel:0.025,
@@ -312,7 +353,7 @@ export function buildModeling({model, say, refresh, selectObject, frame, isBusy}
     const template = templates[get('template').value];
     if (!template) return;
     if (objects.length + template.length > 200) return say('Maximaal 200 objecten per modelproject');
-    const parts = template.map(object => ({...structuredClone(object), rotation:[0,0,0]}));
+    const parts = template.map(object => ({rotation:[0,0,0], ...structuredClone(object)}));
     edit([...objects, ...parts], objects.length);
   };
   function refreshSearch() {
