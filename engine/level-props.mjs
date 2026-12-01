@@ -1,5 +1,5 @@
 import {Box3, Group, Vector3} from 'three';
-import {createModelMesh, parseModel} from './modeling.mjs?v=worldkit1';
+import {createModelMesh, parseModel} from './modeling.mjs?v=outline1';
 import {createProjectLibrary} from './project-library.mjs?v=worldkit1';
 import {disposeScene} from './resources.mjs';
 
