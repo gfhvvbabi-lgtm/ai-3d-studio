@@ -244,7 +244,7 @@ function activateProject(id, label) {
     controls.target.set(0, 0.5, 0);
     controls.update();
   } else if (id === 'pose') fit(model,false,[-0.60,0.09,1]);
-  else if (id === 'mushroom') fit(model,false,[0.25,0.07,1]);
+  else if (id === 'mushroom' || id === 'paddenstoel') fit(model,false,[0.25,0.07,1]);
   else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
   else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
   else if (id === 'duck') fit(model.getObjectByName('Gouden eend'),false,[0.95,0.32,1]);
@@ -278,6 +278,7 @@ function refreshPoseFields() {
 }
 function load(id) {
   if (exporting || importing) return;
+  if (id === 'paddenstoel') return openBundledCharacter();
   if (id === 'imported') {
     $('project').value = project;
     return;
@@ -393,6 +394,34 @@ function load(id) {
     model.add(mesh);
   }
   activateProject(id, $('project').selectedOptions[0].textContent + ' · 3D-project');
+}
+
+async function openBundledCharacter() {
+  importing = true;
+  $('import').disabled = $('export').disabled = $('project').disabled = true;
+  try {
+    say('Paddenstoelpersonage laden…');
+    const url = new URL('./assets/paddenstoelpersonage.glb', import.meta.url);
+    const result = await new GLTFLoader().loadAsync(url.href);
+    dispose();
+    $('imported-project')?.remove();
+    project = 'paddenstoel';
+    model = result.scene;
+    model.name = 'Paddenstoelpersonage';
+    model.traverse(object => {
+      if (object.isMesh) object.castShadow = true;
+    });
+    clips = result.animations;
+    if (clips.length) mixer = new T.AnimationMixer(model);
+    scene.add(model);
+    activateProject(project, 'Paddenstoelpersonage · 3D-project');
+  } catch (error) {
+    $('project').value = project;
+    say('Paddenstoelpersonage laden mislukt: ' + error.message);
+  } finally {
+    importing = false;
+    $('import').disabled = $('export').disabled = $('project').disabled = false;
+  }
 }
 
 const fileInput = $('model-file');
@@ -578,7 +607,9 @@ if (params.get('play')==='1') {
   document.querySelector('header').append(back);
   sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
 }
-const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['mushroom','pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['paddenstoel','mushroom','pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+$('project').value = initialProject;
+if (initialProject === 'paddenstoel') load('robot');
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
