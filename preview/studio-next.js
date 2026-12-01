@@ -1,3 +1,4 @@
+import {mountWorkspace} from './engine/workspace-ui.mjs';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -28,6 +29,7 @@ import {readLocalGlb} from './engine/glb.mjs';
 
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');
 try{
+const workspaceUI=mountWorkspace();
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.1,150);
 const renderer=new T.WebGLRenderer({antialias:true});renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;renderer.shadowMap.type=T.PCFSoftShadowMap;view.append(renderer.domElement);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.maxDistance=80;controls.minDistance=.5;
@@ -207,6 +209,7 @@ function activateProject(id, label) {
   } else if (id === 'sportcar') fit(model,false,[1.15,0.46,1]);
   else fit(model, id === 'neon');
   camera.updateProjectionMatrix();
+  workspaceUI.projectChanged(id,clips.length>0);
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
 
