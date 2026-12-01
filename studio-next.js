@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose1';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -10,7 +10,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=launchkit1';
-import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs';
+import {buildCrossedArmsCharacter} from './engine/crossed-arms-character.mjs?v=pose2';
 import {buildHeritageLantern} from './engine/heritage-lantern.mjs';
 import {buildTreeFrog} from './engine/tree-frog.mjs';
 import {buildGoldenDuck} from './engine/golden-duck.mjs';
@@ -108,9 +108,9 @@ function updateLighting() {
   scene.background = new T.Color((duckPreset === 'studio' ? (portrait?0x72a294:frog?0x152420:0x1d2b37) : carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : lanternProject ? 0xd7dbe0 : 0x9db8c9));
   sun.color.setHex(preset?.sun ?? 0xffe6c6);
   rim.color.setHex(preset?.edge ?? 0x75baff);
-  sun.intensity = duckPreset === 'studio' ? (portrait?2.45:frog?1.95:3.1) : carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
+  sun.intensity = duckPreset === 'studio' ? (portrait?1.9:frog?1.95:3.1) : carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
   hemi.intensity = preset?.fill ?? (cinema ? 0.65 : night ? 0.45 : 0.85);
-  rim.intensity = duckPreset === 'studio' ? (frog?1.15:1.7) : carStudio ? 2 : preset?.rim ?? 2;
+  rim.intensity = duckPreset === 'studio' ? (portrait?0.65:frog?1.15:1.7) : carStudio ? 2 : preset?.rim ?? 2;
   rim.visible = duckPreset === 'studio' || carStudio || (preset ? preset.rim > 0 : cinema);
   scene.environmentIntensity = (duckPreset ? (duckPreset==='studio'?(portrait?0.68:frog?0.68:1.04):0.80) : carStudio ? 0.96 : project === 'sportcar' ? 0.79 : preset?.environment) ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
   $('light').setAttribute('aria-pressed', String(night));
@@ -156,7 +156,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
   const radius = Math.max(0.2, bounds.getBoundingSphere(new T.Sphere()).radius);
   const vertical = T.MathUtils.degToRad(camera.fov / 2);
   const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-  const framing = project === 'sportcar' && obj === model ? 0.79 : 1.12;
+  const framing = obj === model ? (project === 'sportcar' ? 0.79 : project === 'pose' ? 0.99 : 1.12) : 1.12;
   const distance = radius / Math.sin(Math.min(vertical, horizontal)) * framing;
   controls.target.copy(center);
   camera.position.copy(center).add(new T.Vector3(...(top ? cameraAngles.top : direction)).normalize().multiplyScalar(distance));
@@ -210,6 +210,7 @@ function activateProject(id, label) {
   $('duck-panel').hidden = id !== 'duck' && id !== 'frog' && id !== 'pose';
   $('duck-panel').querySelector('summary').textContent = id === 'pose' ? 'Personage · gekruiste armen' : id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
   $('duck-motion').hidden = id !== 'duck';
+  $('portrait-angle').hidden = id !== 'pose';
   $('frog-closeup').hidden = id !== 'frog' && id !== 'pose';
   $('frog-closeup').textContent = id === 'pose' ? 'Gezicht van dichtbij' : 'Oog van dichtbij';
   if (id === 'duck' || id === 'frog' || id === 'pose') {
@@ -236,7 +237,7 @@ function activateProject(id, label) {
     camera.position.set(4, 3, 5);
     controls.target.set(0, 0.5, 0);
     controls.update();
-  } else if (id === 'pose') fit(model,false,[0.39,0.07,1]);
+  } else if (id === 'pose') fit(model,false,[-0.60,0.09,1]);
   else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
   else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
   else if (id === 'duck') fit(model.getObjectByName('Gouden eend'),false,[0.95,0.32,1]);
@@ -460,10 +461,15 @@ $('lantern-light').onclick = () => {
 $('duck-spin').onclick = () => {
   if (project === 'duck' || project === 'frog' || project === 'pose') setTurntable(!turntable);
 };
+$('portrait-angle').onclick = () => {
+  if (project !== 'pose') return;
+  setTurntable(false);
+  fit(model,false,[-0.60,0.09,1]);
+};
 $('frog-closeup').onclick = () => {
   if (project !== 'frog' && project !== 'pose') return;
   setTurntable(false);
-  if (project === 'pose') fit(model.getObjectByName('Gezicht'),false,[0.19,0.03,1]);
+  if (project === 'pose') fit(model.getObjectByName('Gezicht'),false,[-0.46,0.06,1]);
   else fit(model.getObjectByName('Oog rechts'),false,[0.85,0.21,1]);
 };
 $('duck-motion').onclick = () => {
