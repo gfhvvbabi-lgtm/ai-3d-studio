@@ -9,6 +9,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=worldkit2';
+import {buildHyperGT} from './engine/hyper-gt.mjs';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
 import {buildOak} from './engine/oak.mjs';
@@ -88,17 +89,19 @@ function updateLighting() {
   const lightMode = $('model-lighting').value;
   const preset = project === 'modeling' ? lightingPresets[lightMode] : project === 'oak' ? lightingPresets[$('oak-lighting').value] : null;
   studioFloor.visible = project === 'oak' || Boolean(preset && lightMode !== 'workshop');
-  scene.background = new T.Color(preset?.background ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : 0x9db8c9));
+  const carStudio = project === 'sportcar' && $('hyper-light').value === 'product';
+  scene.background = new T.Color((carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : 0x9db8c9));
   sun.color.setHex(preset?.sun ?? 0xffe6c6);
   rim.color.setHex(preset?.edge ?? 0x75baff);
-  sun.intensity = preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
+  sun.intensity = carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
   hemi.intensity = preset?.fill ?? (cinema ? 0.65 : night ? 0.45 : 0.85);
-  rim.intensity = preset?.rim ?? 2;
-  rim.visible = preset ? preset.rim > 0 : cinema;
-  scene.environmentIntensity = preset?.environment ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
+  rim.intensity = carStudio ? 2 : preset?.rim ?? 2;
+  rim.visible = carStudio || (preset ? preset.rim > 0 : cinema);
+  scene.environmentIntensity = (carStudio ? 0.96 : project === 'sportcar' ? 0.79 : preset?.environment) ?? (night && !cinema ? 0.15 : project === 'robot' ? 0.8 : 0.35);
   $('light').setAttribute('aria-pressed', String(night));
   $('cinema').setAttribute('aria-pressed', String(cinema));
 }
+$('hyper-light').onchange = updateLighting;
 $('model-lighting').onchange = () => {
   if (project === 'modeling') grid.visible = $('model-lighting').value === 'workshop';
   updateLighting();
@@ -138,7 +141,8 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
   const radius = Math.max(0.2, bounds.getBoundingSphere(new T.Sphere()).radius);
   const vertical = T.MathUtils.degToRad(camera.fov / 2);
   const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-  const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 1.12;
+  const framing = project === 'sportcar' && obj === model ? 0.79 : 1.12;
+  const distance = radius / Math.sin(Math.min(vertical, horizontal)) * framing;
   controls.target.copy(center);
   camera.position.copy(center).add(new T.Vector3(...(top ? cameraAngles.top : direction)).normalize().multiplyScalar(distance));
   controls.update();
@@ -168,11 +172,15 @@ function setTurntable(active) {
   const button = $('model-turntable');
   button.setAttribute('aria-pressed', String(active));
   button.textContent = active ? 'Stop draaiplateau' : 'Start draaiplateau';
+  $('hyper-spin').textContent = button.textContent;
+  $('hyper-spin').setAttribute('aria-pressed',String(active));
   $('oak-spin').textContent = active ? 'Stop rotatie' : '360° rotatie';
 }
 
 function activateProject(id, label) {
   setTurntable(false);
+  $('hyper-panel').hidden = id !== 'sportcar';
+  if (id === 'sportcar') $('hyper-panel').open = true;
   grid.visible = id === 'test' || (id === 'modeling' && $('model-lighting').value === 'workshop');
   $('benchmark').hidden = id !== 'benchmark';
   $('oak-panel').hidden = id !== 'oak';
@@ -192,7 +200,8 @@ function activateProject(id, label) {
     camera.position.set(4, 3, 5);
     controls.target.set(0, 0.5, 0);
     controls.update();
-  } else fit(model, id === 'neon');
+  } else if (id === 'sportcar') fit(model,false,[1.15,0.46,1]);
+  else fit(model, id === 'neon');
   camera.updateProjectionMatrix();
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
@@ -217,6 +226,22 @@ function load(id) {
     clips = result.clips;
     mixer = new T.AnimationMixer(model);
     $('oak-stats').textContent = result.stats.leafCount.toLocaleString('nl-BE') + ' bladeren · ' + result.stats.branchCount.toLocaleString('nl-BE') + ' houtsegmenten · ' + (result.stats.woodTriangles+result.stats.leafTriangles).toLocaleString('nl-BE') + ' modeltris';
+  } else if (id === 'sportcar') {
+    clips = buildHyperGT({model});
+    mixer = new T.AnimationMixer(model);
+    const generator = new T.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    try {
+      const environment = generator.fromScene(room,0.04);
+      scene.environment = environment.texture;
+      cleanup = () => {
+        scene.environment = null;
+        environment.dispose();
+      };
+    } finally {
+      room.dispose();
+      generator.dispose();
+    }
   } else if (id === 'garden') {
     const villaCleanup = buildVilla({model, scene, renderer});
     level = buildGardenGame({model,camera,controls,say,fit:()=>fit(model),isBusy:()=>importing||exporting});
@@ -316,6 +341,14 @@ renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId)
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
 $('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
+$('hyper-spin').onclick = () => {
+  if (project === 'sportcar') setTurntable(!turntable);
+};
+$('hyper-rear').onclick = () => {
+  if (project !== 'sportcar') return;
+  setTurntable(false);
+  fit(model,false,[1.15,0.46,-1]);
+};
 $('model-turntable').onclick = () => {
   if (project !== 'modeling' || !model.children.length) return say('Voeg eerst een object toe.');
   if (!turntable) fit(model);
@@ -379,7 +412,7 @@ $('oak-wind').onclick=()=>{if(project!=='oak')return;if(action){$('anim').value=
 $('oak-spin').onclick=()=>{if(project==='oak')setTurntable(!turntable)};
 $('oak-trunk').onclick=()=>{if(project==='oak'){const trunk=model.children[0]?.children[0];select(trunk);fit(trunk)}};
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const initialProject = ['sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
