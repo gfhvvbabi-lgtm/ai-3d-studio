@@ -1,4 +1,4 @@
-import {mountWorkspace} from './engine/workspace-ui.mjs?v=treefrog1';
+import {mountWorkspace} from './engine/workspace-ui.mjs?v=lantern1';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -10,6 +10,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js?v=launchkit1';
+import {buildHeritageLantern} from './engine/heritage-lantern.mjs';
 import {buildTreeFrog} from './engine/tree-frog.mjs';
 import {buildGoldenDuck} from './engine/golden-duck.mjs';
 import {buildHyperGT} from './engine/hyper-gt.mjs';
@@ -100,8 +101,9 @@ function updateLighting() {
   studioFloor.visible = Boolean(preset && lightMode !== 'workshop');
   const carStudio = project === 'sportcar' && $('hyper-light').value === 'product';
   const frog = project === 'frog';
+  const lanternProject = project === 'lantern';
   const duckPreset = (project === 'duck' || frog) ? $('duck-light').value : null;
-  scene.background = new T.Color((duckPreset === 'studio' ? (frog?0x152420:0x1d2b37) : carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : 0x9db8c9));
+  scene.background = new T.Color((duckPreset === 'studio' ? (frog?0x152420:0x1d2b37) : carStudio ? 0x242b37 : preset?.background) ?? (cinema ? 0x101827 : night || project === 'neon' ? 0x17243d : lanternProject ? 0xd7dbe0 : 0x9db8c9));
   sun.color.setHex(preset?.sun ?? 0xffe6c6);
   rim.color.setHex(preset?.edge ?? 0x75baff);
   sun.intensity = duckPreset === 'studio' ? (frog?1.95:3.1) : carStudio ? (night ? 1.15 : 3.2) : preset ? preset.key * (night ? 0.5 : 1) : cinema ? 3 : night ? 0.25 : 2.4;
@@ -160,7 +162,7 @@ function fit(obj, top = false, direction = cameraAngles.threeQuarter) {
 }
 
 function select(obj){modeling?.selected(obj);selected=obj;syncGizmo(obj);outline.visible=!!obj;if(obj)outline.setFromObject(obj);$('part').value=obj?.uuid||'';$('focus').disabled=!obj;$('selection').textContent=obj?(obj.name||obj.type)+' · '+obj.children.length+' subonderdelen':'Geen selectie'}
-function listParts(){parts=[];if(project==='duck'||project==='frog'||project==='character'||project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
+function listParts(){parts=[];if(project==='lantern'||project==='duck'||project==='frog'||project==='character'||project==='robot'){model.traverse(o=>{if(o.isGroup&&o.name)parts.push(o)})}else if((project==='level'||project==='neon')){parts=model.getObjectByName('Levelobjecten').children.slice()}else{parts=model.children.filter(o=>o.isGroup||o.isMesh||o.isInstancedMesh)}$('part').replaceChildren(new Option('Geen selectie',''));for(let i=0;i<parts.length;i++){const o=parts[i];let name=o.name||o.geometry?.type||o.type;let p=o;while(p&&p!==model){if(/ (1|-1)$/.test(p.name)){if(!/ (1|-1)$/.test(name))name+=' ('+(p.name.endsWith('-1')?'links':'rechts')+')';break}p=p.parent} $('part').add(new Option(name+' · '+(i+1),o.uuid))}select(null)}
 function dispose() {
   if (!model) return;
   select(null);
@@ -172,17 +174,20 @@ function dispose() {
   cleanup = level = modeling = benchmark = benchmarkRun = null;
   scene.remove(model);
   disposeScene(model);
+  lantern = null;
 }
 
 function syncAnim(){const active=!!action;if(project==='duck')$('duck-motion').textContent=active?'Stop beweging':'Speel beweging';$('play').disabled=!active;$('seek').disabled=!active;$('speed').disabled=!active;$('play').textContent=active&&action.paused?'Afspelen':'Pauze';const duration=active?action.getClip().duration:0;$('seek').max=duration||1;$('seek').value=active?action.time:0;$('time').textContent=(active?action.time:0).toFixed(2)+' / '+duration.toFixed(2)+' s'}
 function setAnim(){mixer?.stopAllAction();action=null;if(mixer&&$('anim').value!=='none'){action=mixer.clipAction(clips[Number($('anim').value)]);action.reset().play();action.setEffectiveTimeScale(Number($('speed').value));mixer.update(0)}syncAnim()}
-let turntable = false;
+let turntable = false, lantern;
 function setTurntable(active) {
   turntable = active;
   controls.autoRotate = active;
   const button = $('model-turntable');
   button.setAttribute('aria-pressed', String(active));
   button.textContent = active ? 'Stop draaiplateau' : 'Start draaiplateau';
+  $('lantern-spin').textContent = button.textContent;
+  $('lantern-spin').setAttribute('aria-pressed',String(active));
   $('duck-spin').textContent = button.textContent;
   $('duck-spin').setAttribute('aria-pressed',String(active));
   $('hyper-spin').textContent = button.textContent;
@@ -194,6 +199,12 @@ function activateProject(id, label) {
   $('physics-panel').hidden = id !== 'physics';
   if (id === 'physics') $('physics-panel').open = true;
   if (id !== 'benchmark') prepareMeshPicking(model);
+  $('lantern-panel').hidden = id !== 'lantern';
+  if (id === 'lantern') {
+    $('lantern-panel').open = true;
+    $('lantern-light').textContent = 'Lamp uitzetten';
+    $('lantern-light').setAttribute('aria-pressed','true');
+  }
   $('duck-panel').hidden = id !== 'duck' && id !== 'frog';
   $('duck-panel').querySelector('summary').textContent = id === 'frog' ? 'Boomkikker' : 'Gouden Eend';
   $('duck-motion').hidden = id !== 'duck';
@@ -222,7 +233,8 @@ function activateProject(id, label) {
     camera.position.set(4, 3, 5);
     controls.target.set(0, 0.5, 0);
     controls.update();
-  } else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
+  } else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
+  else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
   else if (id === 'duck') fit(model.getObjectByName('Gouden eend'),false,[0.95,0.32,1]);
   else if (id === 'sportcar') fit(model,false,[1.15,0.46,1]);
   else fit(model, id === 'neon');
@@ -286,8 +298,9 @@ function load(id) {
     if (stored) clips.push(poseClip(model,stored.pose,stored.seconds));
     refreshPoseFields();
     mixer=new T.AnimationMixer(model);
-  } else if (id === 'sportcar' || id === 'duck' || id === 'frog') {
-    if (id === 'frog') buildTreeFrog({model});
+  } else if (id === 'sportcar' || id === 'duck' || id === 'frog' || id === 'lantern') {
+    if (id === 'lantern') lantern = buildHeritageLantern({model});
+    else if (id === 'frog') buildTreeFrog({model});
     else {
       clips = id === 'duck' ? buildGoldenDuck({model}) : buildHyperGT({model});
       mixer = new T.AnimationMixer(model);
@@ -424,6 +437,21 @@ $('character-design').onchange = () => {
   characterDesign = $('character-design').value;
   load('character');
 };
+$('lantern-spin').onclick = () => {
+  if (project==='lantern') setTurntable(!turntable);
+};
+$('lantern-detail').onclick = () => {
+  if (project!=='lantern') return;
+  setTurntable(false);
+  fit(model.getObjectByName('Lantaarn'),false,[0.48,0.19,1]);
+};
+$('lantern-light').onclick = () => {
+  if (project!=='lantern') return;
+  const control=$('lantern-light'), lit=control.getAttribute('aria-pressed')!=='true';
+  lantern.setLit(lit);
+  control.setAttribute('aria-pressed',String(lit));
+  control.textContent=lit?'Lamp uitzetten':'Lamp aanzetten';
+};
 $('duck-spin').onclick = () => {
   if (project === 'duck' || project === 'frog') setTurntable(!turntable);
 };
@@ -513,7 +541,7 @@ if (params.get('play')==='1') {
   document.querySelector('header').append(back);
   sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
 }
-const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset = false;
