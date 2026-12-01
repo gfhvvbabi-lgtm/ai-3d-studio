@@ -1,0 +1,477 @@
+import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+
+const SCALE = .045;
+const point = (x, z, y = 0) => new T.Vector3((x - 768) * SCALE, y, (z - 543) * SCALE);
+const ramp = (a, b, t) => a + (b - a) * t;
+const tau = Math.PI * 2;
+const palette = {
+  paving: 0xcbbba1, curb: 0xe2d6c1, soil: 0x50442d, asphalt: 0x50545c,
+  grass: 0x799a35, court: 0x3e7668, terracotta: 0xaf655b, chalk: 0xeee9d9,
+  water: 0x1b8193, shallows: 0x4ca49a, sand: 0xd8a261, wood: 0x825131,
+  iron: 0x323d38, rock: 0xa39a88, white: 0xe9e6d9, glass: 0x5c8791,
+};
+
+function random(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function curve(points, closed = false, divisions = 120) {
+  return new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)), closed)
+    .getPoints(divisions).map(p => [p.x, p.z]);
+}
+
+function ellipse(x, z, rx, rz, segments = 96) {
+  return Array.from({length: segments + 1}, (_, i) => {
+    const a = i / segments * tau;
+    return [x + Math.cos(a) * rx, z + Math.sin(a) * rz];
+  });
+}
+
+function inside(x, z, polygon) {
+  let yes = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [ax, az] = polygon[i], [bx, bz] = polygon[j];
+    if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) yes = !yes;
+  }
+  return yes;
+}
+
+function distanceTo(x, z, line) {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1], [bx, bz] = line[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = T.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    best = Math.min(best, (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2);
+  }
+  return Math.sqrt(best);
+}
+
+export function buildCityPark({model, exportGeometry = false}) {
+  const rand = random(350251);
+  const vary = (a, b) => ramp(a, b, rand());
+  const pick = items => items[Math.floor(rand() * items.length)];
+  const materials = new Map();
+  const boxGeo = new T.BoxGeometry(1, 1, 1);
+  const rockGeo = new T.IcosahedronGeometry(1, 1);
+  const leafGeo = new T.IcosahedronGeometry(1, 1);
+  const smallLeafGeo = new T.IcosahedronGeometry(1, 0);
+  const roundGeo = new T.CylinderGeometry(1, 1, 1, 12);
+  const branchGeo = new T.CylinderGeometry(.65, 1, 1, 7);
+  const batchMaterial = new T.MeshStandardMaterial({roughness: .88});
+  const batches = new Map();
+  const stamp = new T.Object3D();
+  const swatch = new T.Color();
+  const up = new T.Vector3(0, 1, 0);
+
+  function group(name, role) {
+    const g = new T.Group();
+    g.name = name;
+    g.userData.role = role;
+    model.add(g);
+    return g;
+  }
+  function material(color) {
+    if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({color, roughness: .91, side: T.DoubleSide}));
+    return materials.get(color);
+  }
+  function mesh(parent, name, geometry, mat) {
+    const object = new T.Mesh(geometry, mat);
+    object.name = name;
+    object.receiveShadow = true;
+    parent.add(object);
+    return object;
+  }
+  function instance(parent, geo, pos, sx, sy, sz, color, rotation = 0, quaternion = null, casts = true) {
+    stamp.position.copy(pos);
+    stamp.scale.set(sx, sy, sz);
+    if (quaternion) stamp.quaternion.copy(quaternion);
+    else stamp.rotation.set(0, rotation, 0);
+    stamp.updateMatrix();
+    const key = parent.id + ':' + geo.id + ':' + casts;
+    if (!batches.has(key)) batches.set(key, {parent, geo, casts, items: []});
+    batches.get(key).items.push([stamp.matrix.clone(), color]);
+  }
+  function box(parent, x, z, y, w, h, d, color, angle = 0, casts = true) {
+    instance(parent, boxGeo, point(x, z, y), w, h, d, color, angle, null, casts);
+  }
+  function ball(parent, x, z, y, w, h, d, color, casts = true, angle = rand() * tau) {
+    instance(parent, w < .50 ? smallLeafGeo : leafGeo, point(x, z, y), w, h, d, color, angle, null, casts);
+  }
+  function pole(parent, a, b, diameter, color, casts = true) {
+    const axis = b.clone().sub(a);
+    if (axis.lengthSq() < 1e-8) return;
+    const q = new T.Quaternion().setFromUnitVectors(up, axis.clone().normalize());
+    instance(parent, branchGeo, a.clone().lerp(b, .5), diameter * .5, axis.length(), diameter * .5, color, 0, q, casts);
+  }
+  function disk(parent, x, z, y, radius, height, color, casts = true) {
+    instance(parent, roundGeo, point(x, z, y), radius, height, radius, color, 0, null, casts);
+  }
+  function polygon(parent, name, outline, y, color) {
+    const shape = new T.Shape(outline.map(([x, z]) => new T.Vector2((x - 768) * SCALE, (543 - z) * SCALE)));
+    const geo = new T.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, y, 0);
+    return mesh(parent, name, geo, material(color));
+  }
+  function strip(parent, name, line, width, y, color) {
+    const v = [], ix = [];
+    for (let i = 0; i < line.length; i++) {
+      const [x, z] = line[i];
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const t = width / (2 * Math.hypot(dx, dz) || 1);
+      for (const sign of [-1, 1]) v.push(...point(x + sign * dz * t, z - sign * dx * t, y));
+      if (i) {
+        const k = 2 * i;
+        ix.push(k - 2, k, k - 1, k - 1, k, k + 1);
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+    geo.setIndex(ix);
+    geo.computeVertexNormals();
+    return mesh(parent, name, geo, material(color));
+  }
+
+  const city = group('Straten, stoepen en parkgrens', 'street');
+  const paths = group('Wandelpaden en ingangen', 'walkable');
+  const lawn = group('Centraal gazon', 'walkable');
+  const pavilion = group('Paviljoen met terras', 'structure');
+  const court = group('Basketbalveld', 'sports');
+  const play = group('Speeltuin', 'playground');
+  const pond = group('Vijver met oevers', 'water');
+  const plants = group('Bomen, struiken en bloemen', 'vegetation');
+  const furniture = group('Banken, tafels en verlichting', 'props');
+  model.userData.referenceMap = {
+    units: 'meters',
+    north: '-Z',
+    entrances: {
+      north: point(730, 132, .18).toArray(),
+      south: point(601, 954, .18).toArray(),
+    },
+  };
+  const rect = (x0, z0, x1, z1) => [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
+  const perimeter = curve([[142,105],[395,103],[725,104],[1030,104],[1377,101],[1440,157],[1458,469],[1461,871],[1423,940],[1145,965],[795,971],[478,970],[131,946],[76,906],[77,670],[89,368],[94,183]], true, 180);
+  polygon(city, 'Asfalt', rect(-32,-32,1568,1168), -.12, palette.asphalt);
+  for (const [name, bounds] of [
+    ['Noordelijke stoep',rect(-18,43,1554,70)], ['Zuidelijke stoep',rect(-18,1031,1554,1064)],
+    ['Westelijke stoep',rect(14,86,42,925)], ['Oostelijke stoep',rect(1512,93,1548,1000)],
+  ]) polygon(city, name, bounds, .04, palette.curb);
+  strip(city, 'Parkstoep rond de blok', perimeter, 34, .05, palette.curb);
+  polygon(city, 'Grond onder het park', perimeter, .08, 0x65713e);
+
+  const routes = [
+    {name:'Hoofdas tussen ingangen', width:44, guides:[[730,44],[730,135],[763,218],[847,269],[862,347],[894,436],[895,548],[881,625],[811,650],[733,668],[653,738],[596,742],[591,861],[600,965],[597,1043]]},
+    {name:'Paviljoen naar hoofdas', width:37, guides:[[302,253],[389,245],[470,267],[579,271],[655,249],[721,205],[730,135]]},
+    {name:'Westelijke boog', width:39, guides:[[350,310],[393,333],[325,402],[234,455],[177,522],[190,569],[289,616],[407,614],[513,640],[573,719],[617,755]]},
+    {name:'Wandelpad rond de oostelijke vijver', width:36, guides:[[846,269],[933,217],[1008,177],[1095,183],[1180,229],[1243,306],[1346,380],[1400,444],[1413,547],[1371,653],[1300,741],[1206,786],[1086,795],[1031,784],[995,731],[925,695],[881,630]]},
+    {name:'Zuidelijke verbinding bij sportveld', width:28, guides:[[160,640],[166,854],[269,865],[410,863],[491,875],[570,914],[608,905],[711,898],[817,904],[925,893],[997,861],[1030,784]]},
+  ].map(p => ({...p, line:curve(p.guides,false,115)}));
+  routes.forEach((route,index) => {
+    const layer=index*.00055;
+    strip(paths, route.name + ' · rand', route.line, route.width + 3, .128+layer, palette.curb);
+    strip(paths, route.name, route.line, route.width, .137+layer, palette.paving);
+  });
+
+  const grass = ellipse(597,460,219,171);
+  polygon(lawn, 'Speelgazon', grass, .149, palette.grass);
+  strip(lawn, 'Lichte gazonrand', grass, 2.8, .157, palette.curb);
+  const grassPatchColors = [0x82a43a,0x779935,0x719233,0x85a641];
+  const grassPieces = [];
+  for (let i=0;i<185;i++) {
+    const x=vary(390,808), z=vary(298,620);
+    if (distanceTo(x,z,grass)>10 && inside(x,z,grass)) {
+      const patch=ellipse(x,z,vary(3,10),vary(2,7),7);
+      const piece=polygon(lawn,'Grasvariatie',patch,.151+i*.000005,pick(grassPatchColors));
+      lawn.remove(piece);
+      applyColor(piece.geometry,piece.material.color);
+      grassPieces.push(piece.geometry);
+    }
+  }
+
+  const grassDetail=mergeGeometries(grassPieces);
+  const shadedDetail=new T.MeshStandardMaterial({vertexColors:true,roughness:.88,side:T.DoubleSide});
+  mesh(lawn,'Grasvariatie',grassDetail,shadedDetail);
+  grassPieces.forEach(geo=>geo.dispose());
+  function applyColor(geo, color) {
+    const values=new Float32Array(geo.attributes.position.count*3);
+    for(let i=0;i<values.length;i+=3) color.toArray(values,i);
+    geo.setAttribute('color',new T.BufferAttribute(values,3));
+  }
+
+  const pondOutline = curve([[1010,217],[1082,222],[1135,251],[1168,303],[1177,347],[1228,384],[1295,397],[1360,455],[1377,524],[1360,598],[1317,676],[1267,718],[1188,744],[1128,730],[1086,695],[1066,643],[1082,580],[1103,541],[1082,512],[1027,486],[984,457],[951,408],[927,350],[921,293],[952,250]], true, 152);
+  const sand = curve([[692,754],[741,719],[820,728],[906,720],[968,732],[1006,772],[1010,828],[968,866],[896,888],[814,876],[749,881],[697,853],[678,808]], true, 100);
+  const terrace = curve([[250,181],[361,168],[404,190],[427,249],[420,299],[386,329],[297,331],[245,316],[221,268],[220,221]], true, 75);
+  const sports = rect(176,648,468,842);
+  const wet = (x,z) => inside(x,z,pondOutline);
+  const onPath = (x,z,padding=0) => routes.some(r => distanceTo(x,z,r.line) < r.width*.5+padding);
+  const protectedArea = (x,z) => inside(x,z,grass) || inside(x,z,sports) || inside(x,z,sand) || inside(x,z,terrace) || wet(x,z);
+  for (let z=43;z<1045;z+=8.2) {
+    for(let x=149+(Math.round(z/8.2)%2)*4;x<1422;x+=8.3) {
+      if (!onPath(x,z,-5) || protectedArea(x,z)) continue;
+      box(paths,x,z,.142,vary(.22,.34),.009,vary(.22,.34),pick([0xd6c6ab,0xc0ad94,0xcebea4,0xc6b59b]),vary(-.12,.12),false);
+    }
+  }
+
+  polygon(pond,'Oeverrand',pondOutline,.15,0x677c50);
+  const inset = pondOutline.map(([x,z]) => [1140+(x-1140)*.977,475+(z-475)*.981]);
+  polygon(pond,'Ondiep water langs de oever',inset,.157,palette.shallows);
+  const deep = pondOutline.map(([x,z]) => [1140+(x-1140)*.91,475+(z-475)*.935]);
+  const surface = polygon(pond,'Wateroppervlak',deep,.161,palette.water);
+  surface.material = new T.MeshStandardMaterial({color:palette.water,roughness:.27,metalness:.18,side:T.DoubleSide});
+  for (let i=0;i<290;i++) {
+    const x=vary(925,1375),z=vary(221,740);
+    if (!wet(x,z) || distanceTo(x,z,pondOutline)<11) continue;
+    box(pond,x,z,.165,vary(.095,.41),.004,vary(.009,.027),pick([0x61a7aa,0x3a99a7,0x298c9e]),vary(-.4,.4),false);
+  }
+  const padBeds = [[981,310],[997,414],[1089,474],[1142,689],[1252,669],[1306,597],[1338,505],[1018,238]];
+  for (const [cx,cz] of padBeds) for(let i=0;i<43;i++) {
+    const x=cx+vary(-50,50),z=cz+vary(-43,43);
+    if(!wet(x,z) || distanceTo(x,z,pondOutline)<6) continue;
+    const r=vary(.038,.145);
+    disk(pond,x,z,.179,r,.016,pick([0x77964a,0x658842,0x959b52,0xa0a963]),false);
+    if(rand()<.105) ball(pond,x,z,.212,.064,.045,.064,pick([0xf0b6d2,0xf5dfca]),false);
+  }
+  function stone(parent,x,z,y,r) {
+    instance(parent,rockGeo,point(x,z,y),r,vary(.54,1.1)*r,vary(.73,1.15)*r,
+      pick([0xa89b87,0x858d84,0xbbb09b,0x958779]),vary(0,tau));
+  }
+  for(let i=0;i<pondOutline.length-1;i++) {
+    const [x,z]=pondOutline[i];
+    if(rand()<.74) stone(pond,x,z,.19,vary(.085,.35));
+    if(i%3===0) {
+      for(let j=0;j<8;j++) {
+        const sx=x+vary(-5,5),sz=z+vary(-5,5);
+        pole(pond,point(sx,sz,.12),point(sx+vary(-4,4),sz+vary(-4,4),vary(.29,.82)),vary(.013,.029),
+          pick([0x81924f,0x4c683c,0x9ca45f]),false);
+      }
+    }
+  }
+  for(const [x,z] of [[1164,465],[1108,491],[1143,519],[1232,478]]) {
+    ball(pond,x,z,.219,.12,.064,.082,0xf0e9d8,false,0);
+    ball(pond,x+2,z-1,.28,.044,.052,.044,0xf5eddf,false,0);
+    ball(pond,x+3,z-1,.271,.028,.017,.024,0xc67c3c,false,0);
+  }
+
+  polygon(pavilion,'Geplaveid terras',terrace,.15,0xb7aa9a);
+  for(let z=177;z<326;z+=7) for(let x=222;x<426;x+=7) {
+    if(inside(x,z,terrace)&&distanceTo(x,z,terrace)>4) box(pavilion,x,z,.157,.29,.012,.29,pick([0xb4a798,0xbfae9c,0xc5b6a5]),0,false);
+  }
+  box(pavilion,325,226,.26,5.74,.22,4.08,0xa29983);
+  box(pavilion,325,226,1.13,5.17,1.73,3.55,palette.wood);
+  for(const side of [-1,1]) {
+    for(let i=0;i<6;i++) box(pavilion,276+i*19,226+side*40,1.18,.69,1.17,.045,palette.glass);
+    for(let i=0;i<4;i++) box(pavilion,325+side*58,196+i*20,1.18,.045,1.17,.71,palette.glass);
+  }
+  function roof(parent,cx,cz,w,d,eave,rise,color) {
+    const v = [[cx-w,cz-d,eave],[cx+w,cz-d,eave],[cx+w,cz+d,eave],[cx-w,cz+d,eave],
+      [cx-w*.32,cz,eave+rise],[cx+w*.32,cz,eave+rise]];
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(v.flatMap(p=>point(...p).toArray()),3));
+    geo.setIndex([0,4,5,0,5,1,1,5,2,2,5,4,2,4,3,3,4,0]);
+    const g=geo.toNonIndexed();
+    geo.dispose();
+    g.computeVertexNormals();
+    const cap=mesh(parent,'Schilddak',g,material(color));
+    cap.castShadow=true;
+    for(let i=0;i<4;i++) pole(parent,point(...v[i]),point(...v[(i+1)%4]),.08,palette.white);
+    for (const [a,b] of [[0,4],[1,5],[2,5],[3,4],[4,5]]) pole(parent,point(...v[a]),point(...v[b]),.039,palette.white);
+  }
+  roof(pavilion,325,226,66,45,2.06,1.01,0xe0e4e6);
+  for(const [x,z] of [[263,291],[377,296],[238,251],[405,259],[403,210]]) {
+    disk(furniture,x,z,1.32,.52,.085,0xe7dcbf);
+    pole(furniture,point(x,z,.15),point(x,z,1.34),.05,palette.wood);
+    disk(furniture,x,z,.52,.28,.09,palette.wood);
+    for (const a of [0,2.1,4.2]) {
+      const sx=x+Math.sin(a)*12,sz=z+Math.cos(a)*12;
+      box(furniture,sx,sz,.34,.29,.08,.28,palette.wood,a);
+      pole(furniture,point(sx,sz,.15),point(sx,sz,.35),.06,palette.iron);
+    }
+  }
+
+  function marking(parent,line,width=.95,y=.187,color=palette.chalk) {
+    return strip(parent,'Markering',line,width,y,color);
+  }
+  polygon(court,'Rode uitloopzone',rect(184,657,462,832),.165,palette.terracotta);
+  polygon(court,'Groen speelvlak',rect(200,673,444,817),.171,palette.court);
+  for (const side of [-1,1]) {
+    const edge=322+side*122, inner=322+side*69;
+    polygon(court,'Driesecondenzone',rect(Math.min(edge,inner),724,Math.max(edge,inner),769),.177,palette.terracotta);
+    marking(court,[[inner,724],[inner,769]]);
+    marking(court,Array.from({length:37},(_,i) => {
+      const a=Math.PI*i/36;
+      return [edge-side*Math.sin(a)*55,746+Math.cos(a)*59];
+    }));
+    const x=edge-side*12;
+    pole(court,point(edge+side*5,746,.18),point(edge+side*5,746,2.28),.12,palette.iron);
+    pole(court,point(edge+side*5,746,2.25),point(x,746,2.25),.09,palette.iron);
+    box(court,x,746,2.28,.08,.46,.94,0xe9e9df);
+    const hoop=mesh(court,'Basketbalring',new T.TorusGeometry(.24,.018,8,24),material(0xdd6332));
+    hoop.rotation.x=-Math.PI*.5;hoop.position.copy(point(x-side*7,746,2.06));
+    for(let i=0;i<10;i++) {
+      const a=i/10*tau;
+      const center=point(x-side*7,746,2.06);
+      pole(court,center.clone().add(new T.Vector3(Math.cos(a)*.23,0,Math.sin(a)*.23)),
+        center.clone().add(new T.Vector3(Math.cos(a+.48)*.14,-.27,Math.sin(a+.48)*.14)),.017,palette.chalk,false);
+    }
+  }
+  polygon(court,'Middencirkel',ellipse(322,745,22,22,64),.177,palette.terracotta);
+  marking(court,ellipse(322,745,22,22,64));
+  marking(court,[[322,673],[322,817]]);
+  marking(court,[[200,673],[444,673],[444,817],[200,817],[200,673]]);
+  for(const [[ax,az],[bx,bz]] of [
+    [[174,649],[471,649]],[[174,649],[174,848]],[[471,649],[471,848]],
+    [[174,848],[285,848]],[[337,848],[471,848]],
+  ]) {
+    const len=Math.hypot(bx-ax,bz-az), n=Math.ceil(len/24);
+    for(let j=0;j<=n;j++) {
+      const f=j/n,x=ramp(ax,bx,f),z=ramp(az,bz,f);
+      pole(court,point(x,z,.10),point(x,z,1.45),.073,palette.iron);
+    }
+    for(let j=1;j<=6;j++) pole(court,point(ax,az,j*.22),point(bx,bz,j*.22),.023,palette.iron,false);
+    for(let j=0;j<=len/6;j++) {
+      const f=j*6/len,x=ramp(ax,bx,f),z=ramp(az,bz,f);
+      pole(court,point(x,z,.18),point(x,z,1.34),.015,palette.iron,false);
+    }
+  }
+
+  polygon(play,'Zandbodem',sand,.145,palette.sand);
+  strip(play,'Speeltuinrand',sand,5,.16,0xa8967f);
+  for(let i=0;i<105;i++) {
+    const x=vary(690,1000),z=vary(725,878);
+    if(inside(x,z,sand)) box(play,x,z,.15,vary(.07,.22),.008,vary(.07,.2),pick([0xdcb075,0xd3a264,0xc99556]),0,false);
+  }
+  for(const x of [735,774]) for(const z of [737,774]) pole(play,point(x,z,.14),point(x,z,2.12),.15,palette.wood);
+  box(play,754,754,1.05,1.8,.14,1.68,palette.wood);
+  roof(play,754,754,25,24,2.04,.55,0xaa724c);
+  for(let i=0;i<11;i++) box(play,754,776+i*5,.99-i*.081,1.04,.08,.24,palette.wood);
+  for(const x of [740,768]) pole(play,point(x,775,1.03),point(x,830,.13),.12,palette.wood);
+  const slideA=point(774,754,1.17),slideB=point(837,815,.20);
+  const slide = mesh(play,'Glijbaan',new T.BoxGeometry(.78,.075,slideA.distanceTo(slideB)),material(0x9cb8c7));
+  slide.position.copy(slideA).lerp(slideB,.5);
+  slide.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),slideB.clone().sub(slideA).normalize());
+  slide.castShadow=true;
+  for(const sign of [-1,1]) {
+    const offset=new T.Vector3(.37*sign,.057,0).applyQuaternion(slide.quaternion);
+    pole(play,slideA.clone().add(offset),slideB.clone().add(offset),.088,palette.iron);
+  }
+  for(const x of [887,974]) {
+    for(const z of [759,793]) pole(play,point(x,z,.14),point(x,775,2.17),.12,palette.wood);
+  }
+  pole(play,point(882,775,2.17),point(979,775,2.17),.14,palette.wood);
+  for(const x of [914,947]) {
+    for(const offset of [-8,8]) pole(play,point(x+offset,775,2.12),point(x+offset,775,.58),.024,palette.iron);
+    box(play,x,775,.57,.84,.075,.28,palette.iron);
+  }
+  for(const [x,z] of [[866,845],[892,854],[910,835]]) {
+    disk(play,x,z,.26,.27,.25,0x888a7c);disk(play,x,z,.394,.22,.038,0xcac0a6);
+  }
+  const balance=curve([[931,860],[954,852],[977,837],[989,819]],false,20);
+  for(let i=1;i<balance.length;i++) pole(play,point(...balance[i-1],.54),point(...balance[i],.54),.18,palette.wood);
+  for(const i of [0,10,20]) pole(play,point(...balance[i],.15),point(...balance[i],.53),.14,palette.wood);
+
+  const trees=[[151,174],[245,132],[324,136],[451,132],[530,190],[618,199],[660,132],[844,155],[929,130],[1059,136],[1180,130],[1301,150],[1394,151],[1379,234],[1424,361],[1420,744],[1370,871],[1256,893],[1152,886],[1060,925],[962,924],[829,925],[746,944],[520,818],[488,927],[423,919],[302,897],[188,903],[111,876],[120,733],[125,690],[129,475],[149,399],[225,352],[303,476],[253,540],[369,544],[448,321],[664,666],[773,580],[827,510],[783,318],[985,616],[1074,740]];
+  const treeColors=[0x47702e,0x567b32,0x678e39,0x7d983f,0x92a553,0xaab78c,0x985e76];
+  function tree(x,z,size,type) {
+    const tall=type==='willow'?4.1:3.5;
+    const colors=type==='flower'?[0x9e638a,0xc17a9b,0x6a7645]:
+      type==='silver'?[0x6f855d,0x93a385,0xb3ba9b]:[pick(treeColors.slice(0,5)),0x698841,0x8ca348];
+    pole(plants,point(x,z,.10),point(x+1.7,z-1.6,tall*.71*size),.24*size,0x625139);
+    for(let j=0;j<5;j++) {
+      const a=tau*j/5+vary(-.3,.3),radius=vary(16,26)*size;
+      const sx=x+Math.cos(a)*radius,sz=z+Math.sin(a)*radius;
+      pole(plants,point(x,z,1.45*size),point(sx,sz,tall*.81*size),.094*size,0x69573a);
+      const h=vary(.87,1.04)*size;
+      ball(plants,sx,sz,tall*.80*size,1.05*h,.9*h,.92*h,pick(colors));
+      for(let k=0;k<4;k++) ball(plants,sx+vary(-11,11)*size,sz+vary(-11,11)*size,
+        tall*.8*size+vary(-.42,.51)*size,.46*h,.52*h,.49*h,pick(colors));
+      if(type==='willow') for(let k=0;k<4;k++) ball(plants,sx+vary(-11,11)*size,sz+vary(-11,11)*size,
+        tall*.6*size,.30*h,vary(.76,1.08)*h,.31*h,pick(colors));
+    }
+    ball(plants,x,z,tall*size,1.18*size,1.03*size,1.12*size,pick(colors));
+  }
+  trees.forEach(([x,z],i)=>tree(x,z,vary(.67,1.28),[7,12].includes(i)?'willow':i%9===4?'silver':i%12===2?'flower':'green'));
+  for(const z of [45,1055]) for(let x=200;x<1440;x+=130) {
+    if(Math.abs(x-730)>52&&Math.abs(x-597)>46) tree(x,z,.66,'green');
+  }
+  for(let i=0;i<3900;i++) {
+    const x=vary(92,1448),z=vary(105,960);
+    if (!inside(x,z,perimeter) || distanceTo(x,z,perimeter)<11 || protectedArea(x,z) || onPath(x,z,4)) continue;
+    if (i>=2200 && distanceTo(x,z,perimeter)>70 && distanceTo(x,z,pondOutline)>31) continue;
+    const r=vary(.14,.66);
+    ball(plants,x,z,r*.56,r,r*.75,r*.90,pick(treeColors),r>.39);
+    if(rand()<.35) {
+      const color=pick([0xc27596,0xe19ba9,0xc9a452,0xe3cc7b,0xcec1ae,0xad8db0]);
+      for(let j=0;j<5;j++) ball(plants,x+vary(-6,6),z+vary(-6,6),r*.78,.10,.08,.105,color,false);
+    }
+    if(rand()<.12) stone(plants,x+3,z,.14,r*.6);
+  }
+  for(const [x,z,rot] of [[334,368,-.55],[157,580,1.39],[355,599,0],[410,629,-.1],[860,550,1.2],[1102,177,-.42],[986,699,-.24],[1293,748,.45],[853,886,.08],[737,897,.1]]) {
+    box(furniture,x,z,.44,1.18,.08,.35,palette.wood,rot);
+    const dx=Math.cos(rot), dz=-Math.sin(rot), backX=-dz*4,backZ=dx*4;
+    box(furniture,x+backX,z+backZ,.72,1.18,.23,.066,palette.wood,rot);
+    for (const sign of [-1,1]) {
+      pole(furniture,point(x+dx*sign*10,z+dz*sign*10,.15),point(x+dx*sign*10,z+dz*sign*10,.45),.073,palette.iron);
+    }
+  }
+  for(const [x,z] of [[706,149],[752,149],[608,947],[572,947],[906,431],[1408,504],[621,754],[403,629],[205,589],[392,310]]) {
+    pole(furniture,point(x,z,.14),point(x,z,2.01),.048,palette.iron);
+    disk(furniture,x,z,2,.119,.1,0xe4d5a3);
+    disk(furniture,x,z,2.08,.143,.05,palette.iron);
+  }
+  for(const [x,z,rotation,color] of [[73,337,0,0xdce5e7],[62,532,0,0x4f7085],[1058,23,Math.PI/2,0xd4e0de],[1470,382,0,0x385c72],[1298,994,Math.PI/2,0x304a60],[1480,1093,0,0xd2d8d6]]) {
+    const c=point(x,z);
+    box(city,x,z,.23,.88,.33,1.99,color,rotation);
+    box(city,x,z,.44,.74,.24,1.09,0x45535e,rotation);
+    box(city,x,z,.57,.68,.054,.68,color,rotation);
+    for(const vx of [-.42,.42]) for(const vz of [-.62,.62]) {
+      const p=new T.Vector3(vx,.15,vz).applyAxisAngle(up,rotation).add(c);
+      instance(city,boxGeo,p,.12,.25,.29,0x272d31,rotation);
+    }
+  }
+
+  // Keep the outlines available for later use by a game controller.
+  model.userData.referenceMap.walkable = routes.map(route=>({
+    name:route.name,
+    width:route.width*SCALE,
+    centerline:route.line.filter((_,i)=>i%5===0).map(([x,z])=>point(x,z,.137).toArray()),
+  }));
+  model.userData.referenceMap.obstacles = [
+    {name:'Vijver', role:'water', outline:pondOutline.map(([x,z])=>point(x,z,.15).toArray())},
+    {name:'Paviljoen', role:'solid', outline:rect(267,185,383,267).map(([x,z])=>point(x,z,.15).toArray())},
+  ];
+  for(const {parent,geo,items,casts} of batches.values()) {
+    if (exportGeometry) {
+      // glTF instancing has no per-instance color in the Studio exporter.
+      const pieces=items.map(([matrix,color])=>{
+        const piece=geo.clone().applyMatrix4(matrix);
+        applyColor(piece,swatch.setHex(color));
+        return piece;
+      });
+      const merged=mergeGeometries(pieces);
+      pieces.forEach(piece=>piece.dispose());
+      const baked=mesh(parent,parent.name+' · details',merged,shadedDetail);
+      baked.castShadow=casts;
+      continue;
+    }
+    const batch = new T.InstancedMesh(geo,batchMaterial,items.length);
+    batch.name = parent.name + ' · details';
+    batch.castShadow=casts;
+    batch.receiveShadow=true;
+    items.forEach(([matrix,color],i)=>{
+      batch.setMatrixAt(i,matrix);
+      batch.setColorAt(i,swatch.setHex(color));
+    });
+    batch.computeBoundingSphere();
+    parent.add(batch);
+  }
+  if (exportGeometry) {
+    for(const geometry of [boxGeo,rockGeo,leafGeo,smallLeafGeo,roundGeo,branchGeo]) geometry.dispose();
+    batchMaterial.dispose();
+  }
+}

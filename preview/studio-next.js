@@ -1,3 +1,4 @@
+import {buildCityPark} from './engine/city-park.mjs?v=1';
 import {buildMushroomScout} from './engine/mushroom-scout.mjs?v=sculpt1';
 import {mountWorkspace} from './engine/workspace-ui.mjs?v=pose2';
 import * as T from 'three';
@@ -237,13 +238,19 @@ function activateProject(id, label) {
   $('oak-wind').textContent='Wind starten';
   listParts();
   updateLighting();
-  controls.maxDistance = id === 'benchmark' ? 350 : 80;
-  camera.far = id === 'benchmark' ? 500 : 150;
+  const park = id === 'stadspark';
+  controls.maxDistance = park ? 340 : id === 'benchmark' ? 350 : 80;
+  camera.far = park || id === 'benchmark' ? 500 : 150;
+  sun.position.set(...(park ? [-46,65,29] : [-9,12,8]));
+  const shadowSpan=park ? 50 : 12;
+  Object.assign(sun.shadow.camera,{left:-shadowSpan,right:shadowSpan,top:shadowSpan,bottom:-shadowSpan,far:park?180:60});
+  sun.shadow.camera.updateProjectionMatrix();
   if (id === 'modeling' && !model.children.length) {
     camera.position.set(4, 3, 5);
     controls.target.set(0, 0.5, 0);
     controls.update();
-  } else if (id === 'pose') fit(model,false,[-0.60,0.09,1]);
+  } else if (id === 'stadspark') fit(model,false,[.16,1,.48]);
+  else if (id === 'pose') fit(model,false,[-0.60,0.09,1]);
   else if (id === 'mushroom' || id === 'paddenstoel') fit(model,false,[0.25,0.07,1]);
   else if (id === 'lantern') fit(model,false,[0.19,0.07,1]);
   else if (id === 'frog') fit(model.getObjectByName('Boomkikker'),false,[0.95,0.44,1]);
@@ -289,7 +296,9 @@ function load(id) {
   model = new T.Group();
   model.name = id;
   scene.add(model);
-  if (id === 'villa') {
+  if (id === 'stadspark') {
+    buildCityPark({model});
+  } else if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer, boxBatches: createBoxBatches()});
   } else if (id === 'oak') {
     const result = buildOak({model,scene,renderer});
@@ -466,7 +475,7 @@ renderer.domElement.addEventListener('pointermove',e=>{if(tap&&Math.hypot(e.clie
 renderer.domElement.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);tap=null});
 renderer.domElement.addEventListener('pointerup',e=>{touches.delete(e.pointerId);if(!tap||tap.id!==e.pointerId)return;tap=null;if(suppressViewportTap||(!modeling&&!$('inspect').open)||level?.playing)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);if(project!=='benchmark')prepareMeshPicking(model);const hit=ray.intersectObject(model,true)[0];let o=hit?.object;while(o&&o!==model&&!parts.includes(o))o=o.parent;select(o&&o!==model?o:null);modeling?.pickFace(hit)});
 $('anim').onchange=setAnim;$('play').onclick=()=>{if(action){action.paused=!action.paused;syncAnim()}};$('speed').onchange=()=>action?.setEffectiveTimeScale(Number($('speed').value));$('seek').oninput=()=>{if(!action)return;action.paused=true;action.time=Math.min(Number($('seek').value),action.getClip().duration-.0001);mixer.update(0);syncAnim()};
-$('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
+$('quality').onchange=quality;$('project').onchange=()=>load($('project').value);$('reset').onclick=()=>project==='stadspark'?fit(model,false,[.16,1,.48]):fit(model);$('top').onclick=()=>fit(model,true);$('grid').onclick=()=>grid.visible=!grid.visible;$('light').onclick=()=>{night=!night;updateLighting()};
 $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new T.Vector2(1,1),.7,.45,.75);composer.addPass(bloom);composer.addPass(new OutputPass());resize()}cinema=!cinema;updateLighting()}catch(e){cinema=false;updateLighting();say('Cinematic niet beschikbaar: '+e.message)}};
 $('pose-build').onclick = () => {
   if (project !== 'character' || importing || exporting) return;
@@ -576,6 +585,16 @@ $('model-png').onclick = () => {
   }
 };
 async function exportGlbScene() {
+  if (project === 'stadspark') {
+    const exportRoot = new T.Group();
+    exportRoot.name = model.name;
+    try {
+      buildCityPark({model:exportRoot, exportGeometry:true});
+      return await new GLTFExporter().parseAsync(exportRoot, {binary:true});
+    } finally {
+      disposeScene(exportRoot);
+    }
+  }
   if (project !== 'modeling') return new GLTFExporter().parseAsync(project==='physics'?model.clone():model, {binary:true, animations:clips});
   const exportRoot = model.clone();
   const copies = [];
@@ -607,7 +626,7 @@ if (params.get('play')==='1') {
   document.querySelector('header').append(back);
   sharedLevel=await decodeLevel(new URLSearchParams(location.hash.slice(1)).get('level'));
 }
-const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['paddenstoel','mushroom','pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
+const initialProject = sharedLevel !== undefined ? (requested==='neon'?'neon':'level') : ['stadspark','paddenstoel','mushroom','pose','lantern','frog','duck','physics','character','sportcar','level','neon','robot','villa','test','garden','benchmark','modeling','oak'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 if (initialProject === 'paddenstoel') load('robot');
 $('project').value = initialProject;
