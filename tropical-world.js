@@ -58,15 +58,17 @@ function elevation(x,z) {
 }
 const pathToMine = [[-49,13],[-49,5],[-47,-6],[-45,-12],[-44,-18],[-40,-20],[-36.5,-21.5],[-33,-23]];
 const farmPath = [[-49,13],[-48,22],[-48,35],[-47,43],[-39,43.5],[-25,42.5],[-11,38]];
-const eastPath = [[17,2],[23,2],[30,2],[33,2],[36,-8],[40,-16],[52,-20],[65,-16],[70,-8],[69,4],[62,10],[51,11],[41,9],[33,2]];
+const eastPath = [[17,2],[23,2],[30,2],[32.4,2],[31.4,-3],[31.55,-5],[33.5,-8],[36,-11],[40,-16],[52,-20],[65,-16],[70,-8],[69,4],[62,10],[51,11],[41,9],[33,2]];
 const farmLanes=[
   [[-49,24],[-46,24],[-42,24],[-37,24],[-32,24]],
   [[-48,34],[-46,33.77],[-42.5,33.77],[-38,33.77],[-33,33.77],[-28,33.77]],
 ];
 const waterfallPath=[[52,-20],[52,-23],[53,-27]];
-const landPaths = [pathToMine,farmPath,eastPath,waterfallPath,...farmLanes];
+const fishingDeck=[[31.85,-5,.93],[33.15,-5,.99],[35.8,-4.96,.98],
+  [39,-5.27,.83],[42,-5.56,.86],[44.8,-5.80,1.13]];
 const solidParts=[
   [/^Omheining/,/timber|plank|lightStone/],
+  [/^Dorpsmoestuin|^Moestuin/,/^timber$/],
   [/^Erf met/,/straw|stone/],
   [/^Omheining|^Boomgaard|^Rivierkeien|^Hoge rotswand|^Verweerde zuilen|^Mangrovewortels/,/timber|stone|lightStone|dark/],
   [/^Marktkraam|^Mijnkar|^Laadplaats/,/timber|plank|iron/],
@@ -239,9 +241,19 @@ export function buildTropicalWorld(model) {
   water(fishing,'Afzonderlijke visvijver',(x,z)=>ellipse(x,z,...pond,18.3,14.4)<=1);
   water(mangrove,'Ondiepe getijdengeulen',swamp);
 
-  function route(parent,name,points,width,key='dirt',height=(x,z)=>Math.max(.15,elevation(x,z))+.06) {
+  const walkingRoutes=[{width:1.73,line:fishingDeck}], plots=[];
+  const pathClear=(x,z,margin)=>walkingRoutes.every(({width,line})=>distance(x,z,line)>=width/2+margin);
+  function reservePlot(x,z,w,d,angle) {
+    const c=Math.cos(angle),s=Math.sin(angle);
+    plots.push((px,pz,margin)=>{
+      const dx=px-x,dz=pz-z;
+      return Math.abs(dx*c-dz*s)>w/2+margin||Math.abs(dx*s+dz*c)>d/2+margin;
+    });
+  }
+  function route(parent,name,points,width,key='dirt',height=(x,z)=>Math.max(.15,elevation(x,z))+.085) {
     const curve=new T.CatmullRomCurve3(points.map(([x,z])=>new T.Vector3(x,0,z)),false,'centripetal');
     const count=Math.ceil(curve.getLength()*2);
+    if(typeof key==='string')walkingRoutes.push({width,line:curve.getSpacedPoints(count).map(p=>[p.x,p.z])});
     const v=[],idx=[],colors=[];
     for(let i=0;i<=count;i++) {
       const t=i/count,p=curve.getPointAt(t),d=curve.getTangentAt(t);
@@ -267,15 +279,36 @@ export function buildTropicalWorld(model) {
     const road=mesh(parent,geo,surface,name);
     road.material.side=T.DoubleSide;
     road.userData.worldObject=true;
+    if(typeof key==='string') {
+      const wallPositions=[],wallIndices=[];
+      for(let i=0;i<count;i++)for(const offset of [0,4]) {
+        const a=((i*5)+offset)*3,b=(((i+1)*5)+offset)*3;
+        const lowA=Math.min(v[a+1]-.08,elevation(v[a],v[a+2])-.08);
+        const lowB=Math.min(v[b+1]-.08,elevation(v[b],v[b+2])-.08);
+        if(Math.max(v[a+1]-lowA,v[b+1]-lowB)<.27)continue;
+        const k=wallPositions.length/3;
+        wallPositions.push(v[a],v[a+1],v[a+2],v[b],v[b+1],v[b+2],v[a],lowA,v[a+2],v[b],lowB,v[b+2]);
+        wallIndices.push(k,k+1,k+2,k+2,k+1,k+3);
+      }
+      if(wallIndices.length){
+        const foundation=new T.BufferGeometry();
+        foundation.setAttribute('position',new T.Float32BufferAttribute(wallPositions,3));
+        foundation.setIndex(wallIndices);
+        foundation.computeVertexNormals();
+        const stone=material('stone').clone();
+        stone.side=T.DoubleSide;
+        mesh(parent,foundation,stone,'Keermuur · '+name);
+      }
+    }
   }
   route(mine,'Aardeweg naar de mijnen',pathToMine,3.05,'dirt',(x,z)=>Math.max(1.3,elevation(x,z)+.065));
   route(farm,'Landweg naar het erf en de zuidbrug',farmPath,3.0);
   farmLanes.forEach((lane,i)=>route(farm,'Landweg · erfpassage '+(i+1),lane,i===1?.93:1.75,'cobble',(x,z)=>Math.max(.15,elevation(x,z))+.12));
   route(fishing,'Rondweg visvijver',eastPath.slice(2),2.15);
   route(jungle,'Landweg · uitzicht op de waterval',waterfallPath,1.8);
-  route(village,'Dorpsweg naar de zuidbrug',[[4,21],[2,16],[0,9],[-6,3]],2);
+  route(village,'Dorpsweg naar de zuidbrug',[[4,20.25],[3,17],[1,13],[1,8],[-1,5],[-5,3]],2);
   route(village,'Dorpsweg naar de boogbrug',[[-5,2],[4,1],[12,2],[18,2]],2.5);
-  route(village,'Westelijke dorpssteeg',[[-23,9],[-21,0],[-18,-9],[-11,-14],[0,-19],[9,-14],[13,-7],[12,2]],1.45);
+  route(village,'Westelijke dorpssteeg',[[-22,10],[-24,5],[-24,-1],[-24,-8],[-18,-13],[-12,-16],[-6,-17],[0,-15],[8,-13],[13,-8],[13,-2],[12,2]],1.45);
 
   for(const [parent,x,z,labels] of [
     [village,3.8,.28,['Visvijver']],
@@ -367,7 +400,8 @@ export function buildTropicalWorld(model) {
         }
       }
     },angle);
-    building.userData.walkFootprint=[w,d];
+    building.userData.walkFootprint=[w+.42,d+.42];
+    reservePlot(x,z,w+1,d+1,angle);
     return building;
   }
 
@@ -398,9 +432,9 @@ export function buildTropicalWorld(model) {
   fire.position.set(-4.05,1.55,0);
   forge.add(fire);
   [[-20,-6,4.4],[-20,4,4.6],[-15,-3,3.5],[-17,11,4.4],[-5,16,4.2],
-    [3,15,4.3],[6,7,4.6],[12,9,3.1],[-1,-19,3],[5,-17,3.5]].forEach(([x,z,w],i)=>
+    [7.6,15,3.8],[7.3,7.7,4.6],[12,9,3.1],[-1,-19,3],[5,-17,3.5]].forEach(([x,z,w],i)=>
     house(village,'Dorpshuis '+(i+1),x,z,w,w*.81,'plaster',i===6?'coal':'clay',Math.PI/2+spread(.6)));
-  [[-13,1,'purple'],[-14,-3,'cream'],[-1,-5,'orange'],[2,-2,'crystal'],[-9,7,'orange'],[0,6,'orange']].forEach(([x,z,color],i)=>
+  [[-13,1,'purple'],[-14,-3,'cream'],[-1,-5,'orange'],[2,-2,'crystal'],[-9,7,'orange'],[-3.3,4.6,'orange']].forEach(([x,z,color],i)=>
     baseAsset(village,'Marktkraam '+(i+1),x,z,({box,blob})=>{
       for(const a of [-1,1])for(const b of [-1,1])box('timber',a*.8,.9,b*.48,.12,1.8,.12);
       box('plank',0,.8,0,1.8,.14,1.15);
@@ -408,6 +442,7 @@ export function buildTropicalWorld(model) {
       for(let k=0;k<7;k++)blob(k%2?'orange':'lime',spread(1.5),.95,spread(.7),.15,.13,.14);
     },spread(1)));
   function garden(parent,name,x,z,w,d,color,angle=0) {
+    reservePlot(x,z,w,d,angle);
     return baseAsset(parent,name,x,z,({box,blob})=>{
       box('dirt',0,.02,0,w,.14,d);
       for(let r=-w/2+.4;r<w/2;r+=.64) {
@@ -416,7 +451,7 @@ export function buildTropicalWorld(model) {
       }
     },angle);
   }
-  [[-15,7,4.2,3],[-1,11,3.8,3],[-18,-10,3.7,3.1],[11,-4,3.8,4]].forEach(([x,z,w,d],i)=>
+  [[-15,7,4.2,3],[-4.5,11,3.65,3],[-17,-10,3.3,2.4],[9.2,-4.2,3.15,3.0]].forEach(([x,z,w,d],i)=>
     garden(village,'Dorpsmoestuin '+(i+1),x,z,w,d,'leaf',spread(.65)));
 
   function bridge(name,a,b,width,rise,materialKey) {
@@ -610,11 +645,11 @@ export function buildTropicalWorld(model) {
   });
 
   house(farm,'Woonhuis aan het erf',-58,23,7.2,5.6,'plaster','clay',Math.PI/2);
-  house(farm,'Rode schuur',-40,19,6.5,6.7,'red','red',Math.PI/2);
+  house(farm,'Rode schuur',-42,18.75,6.1,6.35,'red','red',Math.PI/2);
   baseAsset(farm,'Erf met hooibalen en waterbak',-44,24,({box,stamp})=>{
     for(let i=0;i<6;i++)box('straw',(i%3)*.95+1.8,Math.floor(i/3)*.65+.37,-1.55,.86,.65,1.2);
-    stamp(poleGeo,'stone',-3,.29,-.9,.65,.52,.65);
-    stamp(poleGeo,'crystal',-3,.55,-.9,.52,.07,.52);
+    stamp(poleGeo,'stone',-1,.29,1.85,.65,.52,.65);
+    stamp(poleGeo,'crystal',-1,.55,1.85,.52,.07,.52);
   });
   const crops=[[-67,9,8.5,3.35,2.9,'orange'],[-69,15,7,3.4,2.25,'purple'],
     [-69,21,6,3.5,1.85,'fern'],[-68,27,6.6,3.25,1.6,'pink'],[-65,33,7,3.15,1.39,'leaf']];
@@ -632,7 +667,7 @@ export function buildTropicalWorld(model) {
     });
   }
   garden(farm,'Moestuin naast het woonhuis',-53,30,6.4,5,'fern');
-  garden(farm,'Moestuin aan zuidelijke landweg',-28,44,6,5,'leaf',-.17);
+  garden(farm,'Moestuin aan zuidelijke landweg',-28,47.5,6,4,'leaf',-.17);
   baseAsset(farm,'Boomgaard met citrus en rood fruit',-56,42,({blob,pole})=>{
     for(let row=0;row<3;row++)for(let col=0;col<6;col++) {
       const x=col*2.8-7+spread(.55),z=row*2.8-3+spread(.58),y=elevation(x-56,z+42)-elevation(-56,42);
@@ -775,9 +810,10 @@ export function buildTropicalWorld(model) {
       const {blob,rock}=tools;
       for(let i=0;i<count;i++) {
         const x=spread(rx*2),z=spread(rz*2),wx=cx+x,wz=cz+z,y=elevation(wx,wz);
-        if(Math.abs(wx)>76||Math.abs(wz)>53||y<.56||!allow(wx,wz)||
-           landPaths.some(p=>distance(wx,wz,p)<1.5))continue;
+        if(Math.abs(wx)>76||Math.abs(wz)>53||y<.56||!allow(wx,wz))continue;
         const r=rand(),h=1+rand()*2.1;
+        const clearance=h*(r>=.65?.75:r<.28?.60:.38)+.35;
+        if(!pathClear(wx,wz,clearance)||!plots.every(clear=>clear(wx,wz,clearance)))continue;
         if(r<.28)palm(tools,x,y,z,h,spread(2.6));
         else if(r<.54)fern(tools,x,y,z,h*.52);
         else if(r<.65)bloom(tools,x,y,z,h*.42,r<.6?'pink':'purple');
@@ -810,9 +846,9 @@ export function buildTropicalWorld(model) {
     ring(x,z)<-3&&ellipse(x,z,-6,1,10.7,8.6)>1&&
     [[-7,-11,6],[7,-9,4.9],[-20,-6,3],[-20,4,3],[-15,-3,3],[-17,11,3],[-5,16,3],
       [3,15,3],[6,7,3],[12,9,2.1],[-1,-19,2.2],[5,-17,2.7]].every(([a,b,r])=>Math.hypot(x-a,z-b)>r)&&
-    distance(x,z,[[4,21],[2,16],[0,9],[-6,3]])>1.5&&distance(x,z,[[-5,2],[4,1],[12,2],[18,2]])>1.7);
+    distance(x,z,[[4,20.25],[3,17],[1,13],[1,8],[-1,5],[-5,3]])>1.5&&distance(x,z,[[-5,2],[4,1],[12,2],[18,2]])>1.7);
   for(const [parent,name,x,z,size] of [
-    [mine,'Rode hibiscus aan de koperweg',-46,-9,1.26],
+    [mine,'Rode hibiscus aan de koperweg',-43.8,-7,1.0],
     [farm,'Rode hibiscus aan de landweg',-19,34,1.6],
     [village,'Bloemrijke zuidoever',-11,19,1],
     [fishing,'Rode bloemen naast het vijverpad',70,7,1.32],
@@ -821,6 +857,7 @@ export function buildTropicalWorld(model) {
     for(let i=0;i<7;i++) {
       const a=i*2.399,r=.5+rand()*1.08;
       const xx=Math.cos(a)*r,zz=Math.sin(a)*r;
+      if(!pathClear(x+xx,z+zz,size*.72))continue;
       fern(tools,xx,0,zz,size*.98);
       bloom(tools,xx,.13,zz,size*(.58+rand()*.41),parent===jungle?'purple':'pink');
     }
@@ -829,6 +866,7 @@ export function buildTropicalWorld(model) {
   asset(basin,'Rivierkeien en blauwe kristallen',0,0,0,({rock,stamp})=>{
     for(let i=0;i<540;i++) {
       const x=spread(151),z=spread(105),edge=shore(x,z);
+      if(!pathClear(x,z,.85))continue;
       if(edge<-.85||edge>.74||swamp(x,z)||Math.abs(z-2)<2.3&&x>15&&x<31||
         Math.abs(x-4.5)<2&&z>18&&z<34)continue;
       const y=elevation(x,z);
@@ -913,27 +951,61 @@ export function buildTropicalWorld(model) {
 
   function boardwalk(parent,name,points,width) {
     const curve=new T.CatmullRomCurve3(points.map(([x,z,y])=>new T.Vector3(x,y,z)),false,'centripetal');
-    return asset(parent,name,0,0,0,({box,pole})=>{
-      const n=Math.ceil(curve.getLength()/.42);
-      for(let i=0;i<=n;i++) {
-        const p=curve.getPointAt(i/n),d=curve.getTangentAt(i/n);
-        const yaw=Math.atan2(d.x,d.z);
-        box(i%5?'plank':'timber',p.x,p.y-.08,p.z,width,.16,.43,0,yaw);
-        if(i%5===0||i===n)for(const side of [-1,1]) {
-          const x=p.x+side*Math.cos(yaw)*width*.36,z=p.z-side*Math.sin(yaw)*width*.36;
-          pole('timber',[x,elevation(x,z)-.1,z],[x,p.y+.02,z],.13);
+    const n=Math.ceil(curve.getLength()/.37), cuts=[];
+    for(let i=0;i<=n;i++) {
+      const t=i/n,p=curve.getPointAt(t),d=curve.getTangentAt(t);
+      const side=new T.Vector3(d.z,0,-d.x).normalize();
+      const left=p.clone().addScaledVector(side,-width/2),right=p.clone().addScaledVector(side,width/2);
+      p.y=Math.max(p.y,elevation(p.x,p.z)+.105,elevation(left.x,left.z)+.10,elevation(right.x,right.z)+.10);
+      cuts.push({left,right,p,y:p.y});
+    }
+    // Eliminate abrupt changes at banks while keeping the deck above the ground.
+    for(let pass=0;pass<2;pass++) {
+      const order=pass?cuts.toReversed():cuts;
+      for(let j=1;j<order.length;j++) order[j].y=Math.max(order[j].y,order[j-1].y-.13);
+    }
+    walkingRoutes.push({width,line:cuts.map(({p})=>[p.x,p.z])});
+    const node=asset(parent,name,0,0,0,({pole})=>{
+      cuts.forEach(({left,right,y},i)=>{
+        if(i%5!==0&&i!==n)return;
+        for(const edge of [left,right]) {
+          pole('timber',[edge.x,elevation(edge.x,edge.z)-.13,edge.z],[edge.x,y-.06,edge.z],.12);
         }
-      }
+      });
     });
+    const pos=[],indices=[],colors=[];
+    cuts.forEach(({left,right,y},i)=>{
+      for(const edge of [left,right])pos.push(edge.x,y,edge.z,edge.x,y-.17,edge.z);
+      if(!i)return;
+      const k=(i-1)*4;
+      for(const j of [k,k+4,k+2,k+2,k+4,k+6, k,k+4,k+1,k+1,k+4,k+5,
+        k+2,k+3,k+6,k+3,k+7,k+6])indices.push(j);
+    });
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geo.setIndex(indices);
+    const deck=geo.toNonIndexed();
+    geo.dispose();
+    deck.computeVertexNormals();
+    for(let i=0;i<deck.attributes.position.count;i++) {
+      const shade=Math.floor(i/18)%5===0?.68:1;
+      colors.push(shade,shade,shade);
+    }
+    deck.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    const surface=material('plank').clone();
+    surface.vertexColors=true;
+    surface.side=T.DoubleSide;
+    mesh(node,deck,surface,'Doorlopend plankendek').userData.walkSurface=true;
   }
-  boardwalk(fishing,'Houten visserssteiger op palen',[[31.1,-.8,1.23],[32.6,-2,1.23],[34,-3,1.13],[39,-4,.71],[42,-4,.71],[45,-4,.71],[45,-5.7,.91]],1.73);
+  boardwalk(fishing,'Houten visserssteiger op palen',fishingDeck,1.73);
   house(fishing,'Vissershut op palen',47,-8,4,3.4,'plank','straw',Math.PI/2,1.15);
-  asset(fishing,'Dragende palen van de vissershut',47,0,-8,({pole,box})=>{
+  const veranda=asset(fishing,'Dragende palen van de vissershut',47,0,-8,({pole,box})=>{
     for(const x of [-1.6,1.6])for(const z of [-1.8,1.8])
       pole('timber',[x,elevation(x+47,z-8)-.2,z],[x,1.33,z],.17);
     box('plank',0,1.03,0,5,.25,4.8);
-    box('plank',-1.6,.81,2.4,1.2,.19,.72);
+
   });
+  veranda.children.find(o=>o.name==='plank').userData.walkSurface=true;
   for(const [i,[x,z,angle]] of [[48,-2,-.55],[51,-3,-.89]].entries()) {
     asset(fishing,'Houten vissersboot '+(i+1),x,.04,z,({box,pole})=>{
       const stations=[[-1.28,.045],[-.84,.49],[-.34,.58],[.39,.57],[.84,.43],[1.28,.05]];
@@ -966,7 +1038,7 @@ export function buildTropicalWorld(model) {
   },0,false);
 
   const boardwalks=[
-    [[4.8,32.45,1.23],[7.2,32.7,1.18],[9,33,1.09],[12,37,1.19],[20,37,1.17],[24,40,1.35]],
+    [[5.45,32.65,1.26],[7.2,32.7,1.22],[9,33,1.09],[12,37,1.19],[20,37,1.17],[24,40,1.35]],
     [[24,40,1.35],[23,34,1.28],[25,31,1.29],[30,29,1.35],[37,28,1.37],[40,26,1.35],[40,24,1.37]],
     [[24,40,1.35],[29,43,1.38],[31,48,1.34],[35,52,1.33],[39,52,1.35]],
     [[29,43,1.38],[36,43,1.4],[40,45,1.42],[47,45,1.52],[50,44,1.68]],

@@ -59,7 +59,7 @@ export function makeWalkMap(model) {
     o.userData.walkBoxes?.forEach(box=>addBox(o,box));
     if(!o.isMesh)return;
     const parent=o.parent.name;
-    const ground=/Doorlopend reliëf|Aardeweg|Landweg|Dorpsweg|dorpssteeg|Rondweg|Verbindingspad|Droog pad/.test(o.name);
+    const ground=!o.name.startsWith('Keermuur')&&/Doorlopend reliëf|Aardeweg|Landweg|Dorpsweg|dorpssteeg|Rondweg|Verbindingspad|Droog pad/.test(o.name);
     const terrace=/terras|ruïneplatform/.test(parent)&&/^(copper|coal|stone|lightStone)$/.test(o.name);
     const bridge=/brug|toegangstrap|Geplaveid marktplein/.test(parent)&&o.name==='cobble' ||
       parent.startsWith('Doorlopende toegangstrap')&&o.name==='lightStone';

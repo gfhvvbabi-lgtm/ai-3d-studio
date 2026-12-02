@@ -26,7 +26,7 @@ for(let i=0;i<queue.length;i++) {
 for(const [name,x,z] of [
   ['boogbrug',22,2],['zuidbrug',4.4,26],['boerderijpad',-48,28],['koeienpoort',-40.9,33.2],
   ['koperterras',-60.5,-40],['goud- en zilverterras',-31,-48.3],
-  ['vissteiger',37,-3.6],['watervaluitzicht',53,-27],['ruïne',58,40],
+  ['vissteiger',37,-5.1],['watervaluitzicht',53,-27],['ruïne',58,40],
 ]) {
   assert(visited.has(key(x,z)), name+' is bereikbaar vanaf het markteiland');
 }
@@ -37,3 +37,9 @@ assert(!map.blocked(-40.9,33.2,WALK_RADIUS),'open poort heeft vrije doorgang');
 assert(map.blocked(-64,-10,WALK_RADIUS),'mijnkar blokkeert looproute');
 assert(!map.canWalk(51,-5,1.2),'vijver blijft onbegaanbaar');
 console.log('Looproutes, hekwerk, poort, mijnkar en water gecontroleerd');
+let dockX=31.3;
+for(let i=0;i<110;i++){
+  const nextX=dockX+.05;
+  assert(map.canWalk(nextX,-5,map.ground(dockX,-5)),'shore-to-deck step at '+nextX);
+  dockX=nextX;
+}
