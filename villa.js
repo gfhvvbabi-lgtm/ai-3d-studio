@@ -1,5 +1,5 @@
 import * as T from 'three';
-export function buildVilla({model,scene,renderer}){
+export function buildVilla({model,scene,renderer,boxBatches}){
 const materials=new Map();function mat(c){if(!materials.has(c))materials.set(c,new T.MeshStandardMaterial({color:c,roughness:.82}));return materials.get(c)}function mesh(g,c,x,y,z){const m=new T.Mesh(g,mat(c));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;model.add(m);return m}function box(x,y,z,w,h,d,c){return mesh(new T.BoxGeometry(w,h,d),c,x,y,z)}function ball(x,y,z,r,c){return mesh(new T.SphereGeometry(r,16,12),c,x,y,z)}function cyl(x,y,z,r,h,c){return mesh(new T.CylinderGeometry(r,r,h,12),c,x,y,z)}
 box(0,-.22,1,13,.44,15,0x776b56);box(0,.015,1,12.8,.08,14.8,0x73984b);
 box(0,1.6,-1.7,7,3.2,5,0xf3e7d2);box(0,.13,-1.7,7.2,.26,5.2,0x9b9388);
@@ -17,8 +17,13 @@ box(3.5,.4,4.5,1.8,.13,.55,0xa97545);box(3.5,.78,4.76,1.8,.55,.12,0xa97545);for(
 for(const s of [-1,1]){cyl(s*1.05,.45,5.4,.07,.8,0x444444);box(s*1.05,.9,5.4,.22,.25,.22,0xffe5a0)}
 
 // Architectural detail pass
-for(let row=0;row<15;row++){const y=.25+row*.195;for(let i=0;i<27;i++){const x=-3.38+i*.255+(row%2)*.12;if(x>3.4)continue;if(Math.abs(x)<.72&&y<2.3)continue;if((Math.abs(x-2.2)<.91||Math.abs(x+2.2)<.91)&&y>1.02&&y<2.65)continue;box(x,y,.815,.24,.18,.045,[0xe0c9ad,0xe9d5bd,0xd7bda0,0xe5cfb6][(i+row*3)%4]);}}
-for(const s of [-1,1]){for(let row=0;row<12;row++){for(let j=0;j<20;j++){const x=s*(.12+row*.32),z=-4.48+j*.29;const tile=box(x,5.40-Math.abs(x)*2/3.85,z,.37,.075,.275,[0x46474a,0x535458,0x5d5d60][(row+j)%3]);tile.rotation.z=-s*Math.atan2(2,3.85)}}}
+function detailBox(name,x,y,z,w,h,d,color,rotation=0){
+  if(boxBatches) boxBatches.add(name,mat(color),w,h,d,x,y,z,rotation);
+  else box(x,y,z,w,h,d,color).rotation.z=rotation;
+}
+for(let row=0;row<15;row++){const y=.25+row*.195;for(let i=0;i<27;i++){const x=-3.38+i*.255+(row%2)*.12;if(x>3.4)continue;if(Math.abs(x)<.72&&y<2.3)continue;if((Math.abs(x-2.2)<.91||Math.abs(x+2.2)<.91)&&y>1.02&&y<2.65)continue;detailBox("Gevelstenen",x,y,.815,.24,.18,.045,[0xe0c9ad,0xe9d5bd,0xd7bda0,0xe5cfb6][(i+row*3)%4]);}}
+for(const s of [-1,1]){for(let row=0;row<12;row++){for(let j=0;j<20;j++){const x=s*(.12+row*.32),z=-4.48+j*.29;detailBox("Dakpannen",x,5.40-Math.abs(x)*2/3.85,z,.37,.075,.275,[0x46474a,0x535458,0x5d5d60][(row+j)%3],-s*Math.atan2(2,3.85))}}}
+boxBatches?.attachTo(model);
 for(let i=0;i<24;i++){const x=-3.45+i*.3;box(x,3.16,.89,.12,.19,.27,0xf5eee0)}
 let seed=1729;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 const grassGeo=new T.BufferGeometry();const vertices=[];for(let i=0;i<22000;i++){const x=rand()*12.5-6.25,z=rand()*14.5-6.25;if(Math.abs(x)<3.65&&z<1.4&&z>-4.5||Math.abs(x)<.83&&z>1.3||Math.abs(x)>1.5&&Math.abs(x)<4.8&&z>1.4&&z<2.8)continue;const h=.045+rand()*.12,w=.018+rand()*.015;vertices.push(x-w,.06,z,x+w,.06,z,x+.04*(rand()-.5),.06+h,z+.035)}grassGeo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));grassGeo.computeVertexNormals();grassGeo.setAttribute("uv",new T.Float32BufferAttribute(new Float32Array(vertices.length/3*2),2));const grass=new T.Mesh(grassGeo,new T.MeshStandardMaterial({color:0x547b35,side:T.DoubleSide,roughness:1}));grass.receiveShadow=true;model.add(grass);

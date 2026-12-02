@@ -6,11 +6,12 @@ dest.mkdir(parents=True, exist_ok=True)
 for name in ['studio-v102.js','level-v101.js','robot.js','villa.js','garden-game.js']:
     shutil.copy2(root / name, dest / name)
 html = (root / 'index.html').read_text(encoding='utf-8')
-assert 'studio-v102.js' in html and 'garden-game' in html
+assert './studio-next.js' in html and 'garden-game' in html
+html = html.replace('./studio-next.js', './studio-v102.js')
 html = html.replace('https://cdn.jsdelivr.net/npm/three@0.180.0/', './vendor/three/')
-html = html.replace('<strong>AI 3D Studio</strong>', '<strong>Garden Quest</strong>').replace('1.0.2 · Game Studio', 'Android · 1.0.2')
+html = html.replace('<strong>AI 3D Studio</strong>', '<strong>Garden Quest</strong>').replace('2.0 · Core Preview', 'Android · 1.0.2').replace('Studio 2.0 Preview', 'Garden Quest 1.0.2')
 html = html.replace('</style>', '''
-body > .toolbar, body > .metrics, #view + .toolbar, #inspect, #inspect + details, #level-editor {display:none!important}
+body > .toolbar, body > .metrics, #view + .toolbar, #inspect, #inspect + details, #level-editor, #benchmark {display:none!important}
 #garden-game summary{pointer-events:none}
 #garden-game .line{margin:0}
 .panels{max-height:46dvh!important}

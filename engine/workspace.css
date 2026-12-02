@@ -1,0 +1,103 @@
+body.workspace-ready {
+  --chrome: #141d2b;
+  --panel: #1a2535;
+  --border: #34445a;
+  --accent: #86deff;
+  --text: #edf4ff;
+  color: var(--text);
+  background: #101725;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  font: 14px/1.35 system-ui, sans-serif;
+}
+.workspace-ready header {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(150px,420px);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+}
+.workspace-ready header strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workspace-ready header select {width:100%;min-width:0}
+.workspace {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(300px,380px);
+  flex:1;
+  min-height:0;
+}
+.workspace-view {display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.workspace #view {min-height:0;background:#111b2b}
+.workspace-view .toolbar {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 10px;
+  background:var(--chrome);
+  border-top:1px solid var(--border);
+}
+.workspace-focus {margin-inline-start:auto}
+.workspace-dock {
+  background:var(--chrome);
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  min-width:0;
+  overflow:hidden;
+  border-inline-start:1px solid var(--border);
+}
+.workspace-tabs,.workspace-subtabs {
+  display:flex;
+  align-items:center;
+  gap:3px;
+  padding:6px;
+  flex-wrap:wrap;
+  flex-shrink:0;
+  scrollbar-width:thin;
+}
+.workspace-tabs {border-bottom:1px solid var(--border);background:#101827}
+.workspace-subtabs {padding:0 0 8px}
+.workspace-ready .workspace-tab {
+  flex:1 0 auto;
+  min-height:42px;
+  border-color:transparent;
+  padding:6px;
+  font-size:12px;
+  background:transparent;
+  white-space:nowrap;
+  font-weight:650;
+}
+.workspace-ready .workspace-tab[aria-selected="true"] {background:#12384e;color:var(--accent);border-color:#2b6887}
+.workspace-pane {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px;scrollbar-width:thin}
+.workspace-pane .line {gap:6px;min-width:0}
+.workspace-pane details,.workspace-pane fieldset {border:1px solid var(--border);border-radius:8px;background:var(--panel);min-width:0}
+.workspace-pane details {padding:8px;margin:0 0 8px}
+.workspace-pane fieldset {padding:8px;margin:6px 0}
+.workspace-pane details details {background:#162132}
+.workspace-pane summary {font-weight:700}
+.workspace-pane legend {color:#b9c9de}
+.workspace-heading {margin:2px 0 12px;font-size:15px}
+.workspace-pane input:not([type=checkbox],[type=range],[type=color]) {max-width:100%;background:#102033;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px}
+.workspace-pane input[type=checkbox] {accent-color:#73d4f7}
+.workspace-ready :is(button,select,input):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.workspace-pane :is(#model-add,#model-outline-create,#model-apply,#level-play,#garden-start,#pose-build,#export) {background:#123e57;border-color:#34799a;color:#c6efff}
+.workspace-pane #model-project-delete {color:#ffc7c6}
+.workspace-pane #model-search {flex:1;min-width:92px}
+.workspace .metrics {margin-top:10px;background:#101827;border-radius:6px}
+.workspace-status {flex-shrink:0;background:#101827;border-top:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-wide .workspace {grid-template-columns:minmax(0,1fr)}
+.workspace-wide .workspace-dock {display:none}
+@media (orientation:portrait) {
+  .workspace {grid-template-columns:1fr;grid-template-rows:minmax(0,1.15fr) minmax(0,1fr)}
+  .workspace-wide .workspace {grid-template-rows:minmax(0,1fr)}
+  .workspace-dock {border-inline-start:0;border-top:1px solid var(--border)}
+  .workspace-ready header{grid-template-columns:minmax(0,0.65fr) minmax(0,1.35fr);gap:8px;padding:6px 9px}
+  .workspace-ready .workspace-view .toolbar {padding:5px 8px}
+}
+@media (max-height: 470px) and (orientation:landscape) {
+  .workspace {grid-template-columns:minmax(0,1fr) minmax(265px,42%)}
+  .workspace-ready header {padding-block:3px}
+  .workspace-ready .workspace-view .toolbar {padding-block:3px}
+}
