@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { buildTropicalWorld } from '../tropical-world.js';
 import { makeWalkMap, WALK_RADIUS } from '../valley-walk.mjs';
+import { villagers, validatePatrol } from '../valley-npcs.mjs';
 
 const world = new T.Group();
 buildTropicalWorld(world);
@@ -43,3 +44,9 @@ for(let i=0;i<110;i++){
   assert(map.canWalk(nextX,-5,map.ground(dockX,-5)),'shore-to-deck step at '+nextX);
   dockX=nextX;
 }
+
+for(const {points} of villagers) {
+  assert.deepEqual(validatePatrol(points,map),points);
+  assert.deepEqual(validatePatrol(points.slice().reverse(),map),points.slice().reverse());
+}
+console.log('Looproutes van alle valleikabouters gecontroleerd in beide richtingen');

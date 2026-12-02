@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildTropicalWorld } from './tropical-world.js';
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
+import { buildVillagers } from './valley-npcs.mjs';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { angleDelta, damp } from './preview/engine/park-motion.mjs';
 
 const $=id=>document.getElementById(id);
@@ -104,7 +106,7 @@ async function run(){
   });
   const ambient=new T.AnimationMixer(mapRoot);
   ambient.clipAction(clip).play();
-  const avatar=new T.Group(),body=gltf.scene;
+  const avatar=new T.Group(),body=clone(gltf.scene);
   const pose=setupRig(body);
   const size=new T.Box3().setFromObject(body,true);
   const height=1.28;
@@ -119,6 +121,7 @@ async function run(){
     color:0x151f19,opacity:.27,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
   }));
   contact.rotation.x=-Math.PI/2;stage.add(contact);
+  const updateVillagers=buildVillagers(stage,gltf.scene,walk,size,contact);
   const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
   renderer.toneMapping=T.ACESFilmicToneMapping;
   world.append(renderer.domElement);
@@ -140,6 +143,7 @@ async function run(){
     target.copy(avatar.position);target.y+=.88;
   }
   spawn();
+  updateVillagers(0,0,avatar.position);
   $('home').onclick=()=>{spawn();pause(false)};
   $('center').onclick=()=>{yaw=heading+Math.PI;pitch=.38};
   function move(dx,dz){
@@ -189,8 +193,9 @@ async function run(){
       avatar.rotation.y=heading;
       body.position.y=restY+Math.abs(Math.sin(phase))*.033*gait;
       pose(gait,phase,0,0,time,pace);
+      updateVillagers(dt,time,avatar.position);
       const {x,z}=avatar.position;
-      $('region').textContent=x<-27&&z<-8?'Mijnterrassen':x<-23&&z>13?'Boerderij':
+      $('region').textContent=x<-27&&z<-8?'Mijnterrassen':((x<-23&&z>13)||(x<-8&&z>32))?'Boerderij':
         x>11&&z>24?'Mangrovemoeras':x>25&&z<-23?'Waterval':x>28?'Visvijver':'Markteiland';
     }
     contact.position.set(avatar.position.x,floor+.012,avatar.position.z);
