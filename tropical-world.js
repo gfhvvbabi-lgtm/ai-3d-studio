@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { addValleyGrass } from './tropical-grass.js';
 import { buildOak } from './preview/engine/oak.mjs';
 import { animateFarmAnimal, animatePondFrog, WORLD_LOOP } from './tropical-motion.js';
 
@@ -199,7 +200,7 @@ export function buildTropicalWorld(model) {
     positions.setY(i,y);
     if(y<.46) low.set(swamp(x,z)?0x555435:0x478f75),high.setHex(y<-.6?0x237d79:0xb8ab6e);
     else if(z<-27&&x<-30) low.setHex(0x766348),high.setHex(0x98805d);
-    else low.setHex(0x3c6131),high.setHex(0x879c49);
+    else low.setHex(0x446e34),high.setHex(0x91a953);
     low.lerp(high,clamp(.47+ripple(x,z)*.27+spread(.27),0,1));
     colors.push(low.r,low.g,low.b);
   }
@@ -1152,6 +1153,33 @@ export function buildTropicalWorld(model) {
     });
   });
   animationTracks.push(...animatePondFrog(fishing,elevation));
+
+  const grasses=new T.Group();
+  grasses.name='Gestileerd gras · gazons en oevers';
+  grasses.userData.worldArea=true;
+  basin.add(grasses);
+  const grassRoads=walkingRoutes.flatMap(({width,line})=>{
+    const segments=[];
+    for(let i=1;i<line.length;i++){
+      const [x,z]=line[i-1],[u,v]=line[i];
+      if(x===u&&z===v)continue;
+      segments.push({line:[line[i-1],line[i]],clearance:width*.5+.32,
+        x:Math.min(x,u),z:Math.min(z,v),u:Math.max(x,u),v:Math.max(z,v)});
+    }
+    return segments;
+  });
+  addValleyGrass(grasses,terrain,(x,z)=>{
+    const edge=shore(x,z);
+    if(edge<.53||(x<-28&&z<-13)||swamp(x,z)||ellipse(x,z,-6,1,9.7,7.8)<1)return '';
+    if(!plots.every(clear=>clear(x,z,.39))
+      ||pens.some(([,a,b])=>Math.abs(x-a)<4.8&&Math.abs(z-b)<3.75)
+      ||crops.some(([a,b,rx,rz])=>ellipse(x,z,a,b,rx+.55,rz+.55)<1))return '';
+    if(grassRoads.some(segment=>{
+      const r=segment.clearance;
+      return x>segment.x-r&&x<segment.u+r&&z>segment.z-r&&z<segment.v+r&&distance(x,z,segment.line)<r;
+    }))return '';
+    return edge<2.7?'bank':'lawn';
+  });
 
   const current=asset(basin,'Lichte stromingslijnen op de rivier',0,.038,0,({blob})=>{
     for(let i=0;i<225;i++) {
