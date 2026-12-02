@@ -3,7 +3,7 @@ import shutil
 root = Path(__file__).resolve().parent.parent
 dest = root / 'android/app/src/main/assets'
 dest.mkdir(parents=True, exist_ok=True)
-for name in ['studio-v102.js','level-v101.js','robot.js','villa.js','garden-game.js']:
+for name in ['studio-v102.js','level-v101.js','robot.js','villa.js','garden-game.js','tropical-world.js']:
     shutil.copy2(root / name, dest / name)
 html = (root / 'index.html').read_text(encoding='utf-8')
 assert 'studio-v102.js' in html and 'garden-game' in html
