@@ -270,7 +270,7 @@ export function buildTropicalWorld(model) {
   }
   route(mine,'Aardeweg naar de mijnen',pathToMine,3.05,'dirt',(x,z)=>Math.max(1.3,elevation(x,z)+.065));
   route(farm,'Landweg naar het erf en de zuidbrug',farmPath,3.0);
-  farmLanes.forEach((lane,i)=>route(farm,'Landweg · erfpassage '+(i+1),lane,i===1?.93:1.75,'cobble'));
+  farmLanes.forEach((lane,i)=>route(farm,'Landweg · erfpassage '+(i+1),lane,i===1?.93:1.75,'cobble',(x,z)=>Math.max(.15,elevation(x,z))+.12));
   route(fishing,'Rondweg visvijver',eastPath.slice(2),2.15);
   route(jungle,'Landweg · uitzicht op de waterval',waterfallPath,1.8);
   route(village,'Dorpsweg naar de zuidbrug',[[4,21],[2,16],[0,9],[-6,3]],2);
@@ -290,10 +290,10 @@ export function buildTropicalWorld(model) {
     [mangrove,47.7,46.6,['Ruïne']],
   ]) {
     const sign=asset(parent,'Wegwijzer · '+labels[0],x,elevation(x,z),z,({box})=>{
-      box('timber',0,.85,0,.15,1.7,.15);
+      box('timber',0,.70,0,.15,1.4,.15);
       box('plank',0,1.6,0,1.18,.54,.11);
     });
-    sign.userData.walkBoxes=[[0,.85,0,.15,1.7,.15,0]];
+    sign.userData.walkBoxes=[[0,.70,0,.15,1.4,.15,0]];
     sign.userData.routeLabels=labels;
   }
 
@@ -612,7 +612,6 @@ export function buildTropicalWorld(model) {
   house(farm,'Woonhuis aan het erf',-58,23,7.2,5.6,'plaster','clay',Math.PI/2);
   house(farm,'Rode schuur',-40,19,6.5,6.7,'red','red',Math.PI/2);
   baseAsset(farm,'Erf met hooibalen en waterbak',-44,24,({box,stamp})=>{
-    box('cobble',0,.04,0,8.8,.19,4.8);
     for(let i=0;i<6;i++)box('straw',(i%3)*.95+1.8,Math.floor(i/3)*.65+.37,-1.55,.86,.65,1.2);
     stamp(poleGeo,'stone',-3,.29,-.9,.65,.52,.65);
     stamp(poleGeo,'crystal',-3,.55,-.9,.52,.07,.52);

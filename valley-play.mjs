@@ -66,6 +66,7 @@ world.addEventListener('wheel',e=>{
 $('zoom').onclick=()=>{zoom=zoom>5.5?2.8:zoom<4?4.8:7.8};
 
 function labelSign(post,labels) {
+  post.getObjectByName('plank').visible=false;
   const panel=document.createElement('canvas');
   panel.width=512;
   panel.height=labels.length===1?138:220;
