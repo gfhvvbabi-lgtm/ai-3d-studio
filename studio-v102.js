@@ -9,7 +9,6 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {buildLevel} from './level-v101.js';
 import {buildRobot} from './robot.js';
 import {buildVilla} from './villa.js';
-import {buildTropicalWorld} from './tropical-world.js';
 import {buildGardenGame} from './garden-game.js';
 const $=id=>document.getElementById(id),view=$('view'),status=$('status');
 try{
@@ -159,11 +158,27 @@ function activateProject(id, label) {
   say(id === 'garden' ? 'GARDEN QUEST · Start spel om je tuinmissie te beginnen' : id === 'neon' ? 'NEON ESCAPE · druk op Speeltest om te starten' : label);
 }
 
-function load(id) {
+async function load(id) {
   if (exporting || importing) return;
   if (id === 'imported') {
     $('project').value = project;
     return;
+  }
+  let buildTropicalWorld;
+  if (id === 'tropical') {
+    importing=true;
+    $('import').disabled=$('export').disabled=$('project').disabled=true;
+    try {
+      say('Magisch-tropische vallei laden…');
+      ({buildTropicalWorld}=await import('./tropical-world.js?v=2'));
+    } catch (error) {
+      $('project').value=project??'robot';
+      say('De vallei kon niet worden geladen: '+error.message);
+      return;
+    } finally {
+      importing=false;
+      $('import').disabled=$('export').disabled=$('project').disabled=false;
+    }
   }
   dispose();
   $('imported-project')?.remove();

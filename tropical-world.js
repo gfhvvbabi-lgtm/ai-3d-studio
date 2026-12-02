@@ -1,6 +1,9 @@
 import * as T from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { buildOak } from './preview/engine/oak.mjs';
+import { animateFarmAnimal, animatePondFrog, WORLD_LOOP } from './tropical-motion.js';
+
 const palette = {
   stone: 0x77766b, lightStone: 0xa39a81, dark: 0x353c3a, dirt: 0xcaa565,
   cobble: 0xc4b698, timber: 0x724728, plank: 0xa77745, straw: 0xc69b53,
@@ -13,6 +16,11 @@ const palette = {
 const midpoint = (a, b) => (a + b) / 2;
 const up = new T.Vector3(0, 1, 0);
 const pond = [51, -5];
+const copperAscent=[[-66,-13,1.3],[-66,-17.35,3.2],[-66,-19.6,3.2],[-65.8,-22,5.2],
+  [-61.5,-25.5,5.2],[-61.5,-29,7.2],[-61,-31.2,7.2],[-61,-35.1,9.2],[-60.5,-40,9.2]];
+const preciousAscent=[[-33,-23,1.3],[-32,-25.5,1.3],[-30.65,-30.35,4],[-29.5,-32,4],
+  [-28.49,-36.08,6.4],[-29,-40.2,6.4],[-29.38,-44.65,8.5],[-31,-48.3,8.5]];
+const mineCorridors=[copperAscent,preciousAscent];
 const waterline = 0;
 const clamp = T.MathUtils.clamp;
 const ellipse = (x, z, cx, cz, rx, rz) => Math.hypot((x-cx)/rx, (z-cz)/rz);
@@ -54,6 +62,7 @@ const eastPath = [[17,2],[23,2],[30,2],[33,2],[36,-8],[40,-16],[52,-20],[65,-16]
 const landPaths = [pathToMine,farmPath,eastPath];
 
 export function buildTropicalWorld(model) {
+  const animationTracks=[];
   let seed=342087;
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const spread=(n)=>(rand()-.5)*n;
@@ -392,6 +401,7 @@ export function buildTropicalWorld(model) {
       for(let i=0;i<Math.ceil((rx+rz)*3);i++) {
         const a=i/(Math.ceil((rx+rz)*3))*Math.PI*2;
         const px=rx*Math.cos(a)*uneven(a),pz=rz*Math.sin(a)*uneven(a);
+        if(parent===mine&&mineCorridors.some(path=>distance(x+px,z+pz,path)<1.8))continue;
         rock(key==='copper'?'stone':key,px,h*.42,pz,
           .73+rand()*.73,h*.5+.35,.65+rand()*.75);
         if(i%2===0)rock('lightStone',px,h-.11,pz,.65,.25,.52);
@@ -478,9 +488,47 @@ export function buildTropicalWorld(model) {
       }
     },yaw);
   }
-  steps(mine,'Trap tussen laadplaats en koperterras',[-47,elevation(-47,-17),-17],[-48,3.2,-22],1.3);
-  steps(mine,'Trap naar hoger koperterras',[-69,3.2,-27],[-69,5.2,-31],1.35);
-  steps(mine,'Trap naar donkere groeve',[-30,elevation(-30,-31),-31],[-31,4,-35],1.2);
+  function mineStairs(name,points) {
+    asset(mine,name,0,0,0,({box,pole})=>{
+      const width=2.2;
+      for(let i=1;i<points.length;i++) {
+        const [ax,az,ay]=points[i-1],[bx,bz,by]=points[i];
+        const span=Math.hypot(bx-ax,bz-az),yaw=Math.atan2(bx-ax,bz-az);
+        const count=Math.ceil(Math.max(span/.37,Math.abs(by-ay)/.18));
+        for(let j=0;j<count;j++) {
+          const t=(j+.5)/count;
+          const x=T.MathUtils.lerp(ax,bx,t),z=T.MathUtils.lerp(az,bz,t);
+          const y=T.MathUtils.lerp(ay,by,(j+1)/count)+.085;
+          box(j%4?'cobble':'lightStone',x,y-.125,z,width,.25,span/count+.08,0,yaw);
+          if(j%4===0) {
+            for(const side of [-1,1]) {
+              const px=x+Math.cos(yaw)*side*.91,pz=z-Math.sin(yaw)*side*.91;
+              const ground=elevation(px,pz)-.15;
+              pole('timber',[px,Math.min(ground,y-.3),pz],[px,y+.64,pz],.079);
+            }
+          }
+        }
+        for(const side of [-1,1]) {
+          const dx=Math.cos(yaw)*side*.91,dz=-Math.sin(yaw)*side*.91;
+          pole('plank',[ax+dx,ay+.70,az+dz],[bx+dx,by+.70,bz+dz],.066);
+        }
+        box('cobble',bx,by+.035,bz,width,.12,.43,0,yaw);
+      }
+    });
+  }
+  mineStairs('Doorlopende toegangstrap · koperterrassen',copperAscent);
+  mineStairs('Doorlopende toegangstrap · goud- en zilverterras',preciousAscent);
+  route(mine,'Verbindingspad naar de kopertrap',[[-46,-11],[-53,-10],[-60,-9],[-64,-10],[-66,-13]],1.9);
+  asset(mine,'Bereikbare goud- en zilveraders bovenaan de trap',-34.6,8.5,-49.2,({rock,stamp})=>{
+    const gold=new T.Color(0xe9a33b).getHex(), silver=0xd2dbe3;
+    for(const [offset,key] of [[-1.6,gold],[1.55,silver]]) {
+      for(let i=0;i<9;i++) {
+        const x=offset+spread(1.7),z=spread(1.7);
+        rock('coal',x,.26,z,.47+rand()*.27,.42+rand()*.29,.48);
+        stamp(rockGeo,key,x+.16,.59+rand()*.12,z,.19+rand()*.13,.26+rand()*.19,.22,spread(.7),spread(.8));
+      }
+    }
+  });
   for(const [x,z,y,key] of [[-67,-27,3.2,'copper'],[-58,-32,5.2,'copper'],[-67,-41,9.2,'copper'],[-39,-41,6.4,'coal']])
     asset(mine,'Blootliggende ertsaders',x,y,z,({rock})=>{
       for(let i=0;i<23;i++)rock(i%4?key:'stone',spread(5.5),rand()*.48,spread(2.5),.35+rand()*.55,.23+rand()*.55,.35+rand()*.55);
@@ -531,9 +579,9 @@ export function buildTropicalWorld(model) {
       }
     }
   });
-  function paddock(name,x,z,key) {
-    baseAsset(farm,'Omheining met poort · '+name,x,z,({box,rock})=>{
-      box(key,0,.02,0,8.65,.12,6.5);
+  function paddock(name,x,y,z,key) {
+    asset(farm,'Omheining met poort · '+name,x,y,z,({box,rock})=>{
+      box(key,0,-.17,0,8.65,.5,6.5);
       for(const s of [-1,1]) {
         for(let i=0;i<=4;i++) {
           box('timber',-4.3+i*2.15,.51,s*3.2,.15,1.15,.17);
@@ -549,36 +597,84 @@ export function buildTropicalWorld(model) {
   }
   const pens=[['Koeien',-42,30,'lime'],['Schapen',-33,30,'lime'],['Varkens',-42,37,'dirt'],['Kippen',-33,37,'dirt']];
   pens.forEach(([name,x,z,key],type)=>{
-    paddock(name,x,z,key);
+    const y=elevation(x,z)+.15;
+    paddock(name,x,y,z,key);
     const amounts=[4,5,4,10];
     for(let i=0;i<amounts[type];i++) {
-      const ax=x+(i%3-1)*2.21+spread(.5),az=z-1.6+Math.floor(i/3)*1.1+spread(.34);
-      baseAsset(farm,name+' '+(i+1),ax,az,({blob,box,pole,stamp})=>{
-        const color=['cream','cream',0xe8a091,'cream'][type];
-        const legs=type===0?.67:type===1?.44:type===2?.3:.18;
-        const s=[1,.72,.72,.28][type];
-        blob(color,0,legs+.37*s,0,.47*s,.38*s,.75*s);
-        blob(type===1?'dark':color,0,legs+.55*s,.69*s,.32*s,.29*s,.32*s);
-        if(type<3) {
-          for(const side of [-1,1]) {
-            for(const end of [-1,1])pole(type===2?color:'dark',[side*.27*s,.01,end*.45*s],[side*.27*s,legs+.17*s,end*.45*s],.075*s);
-            blob(type===0?'dark':color,side*.26*s,legs+.76*s,.72*s,.18*s,.12*s,.13*s);
-          }
+      const col=i%3,row=Math.floor(i/3);
+      const ax=x+(type===0?(i%2-.5)*3.1:(col-1)*2.12)+spread(.18);
+      const az=z+(type===0?(Math.floor(i/2)-.5)*2.45:-1.6+row*1.12)+spread(.14);
+      const bird=type===3, sheep=type===1, pig=type===2;
+      const color=['cream','cream',0xe8a091,'cream'][type];
+      const legHeight=[.67,.43,.30,.21][type];
+      const size=[1,.72,.72,.34][type];
+      const animal=new T.Group();
+      animal.name=['Koe','Schaap','Varken','Kip'][type]+' '+(i+1);
+      animal.userData.worldObject=true;
+      animal.position.set(ax,y+.08,az);
+      farm.add(animal);
+      const root=new T.Group();
+      root.name=animal.name+' · beweging';
+      animal.add(root);
+      const body=asset(root,'Romp',0,legHeight,0,({blob})=>{
+        blob(color,0,.35*size,0,.47*size,.38*size,.74*size);
+        if(type===0)for(let p=0;p<4;p++) {
+          blob('dark',p%2?-.365:.365,.37,(p-1.5)*.29,.108,.26,.23);
         }
-        if(type===0) {
-          for(let p=0;p<4;p++)blob('dark',p%2?-.365:.365,legs+.41,(p-1.5)*.29,.108,.26,.23);
-          blob(0xdca696,0,legs+.41,.91,.27,.15,.16);
-          pole('dark',[0,legs+.52,-.65],[.07,legs-.03,-.83],.045);
-        } else if(type===1) {
-          for(let p=0;p<7;p++)blob('cream',spread(.62),legs+.38+spread(.18),spread(.87),.25,.25,.24);
-        } else if(type===2) {
-          stamp(poleGeo,color,0,legs+.29,.68,.16,.16,.12,Math.PI/2);
-        } else {
-          for(const side of [-1,1])pole('orange',[side*.07,.02,.01],[side*.07,.21,.01],.021);
-          blob('red',0,.465,.17,.052,.09,.061);
-          stamp(coneGeo,'orange',0,.345,.305,.053,.13,.053,Math.PI/2);
+        if(sheep)for(let p=0;p<9;p++) {
+          const a=p*2.399;
+          blob('cream',Math.cos(a)*.23,.33+Math.sin(a)*.15,(p%3-1)*.29,.24,.25,.24);
         }
-      },rand()*6.28);
+        if(bird)for(const side of [-1,1]) {
+          blob(0xb78a58,side*.13,.13,-.04,.061,.118,.168);
+        }
+      });
+      const head=asset(root,'Kop en hals',0,legHeight+(bird?.17:.49*size),.57*size,({blob,stamp,pole})=>{
+        if(bird) {
+          blob('cream',0,.073,.05,.083,.101,.091);
+          blob('red',0,.173,.04,.034,.054,.072);
+          stamp(coneGeo,'orange',0,.048,.161,.043,.107,.041,Math.PI/2);
+          for(const side of [-1,1])blob('dark',side*.064,.09,.1,.015,.014,.014);
+          return;
+        }
+        blob(sheep?'dark':color,0,.018,.12*size,.33*size,.27*size,.32*size);
+        blob(type===0?0xdca696:color,0,-.095*size,.365*size,.25*size,.13*size,.14*size);
+        for(const side of [-1,1]) {
+          blob(type===0?'dark':color,side*.3*size,.14*size,.04,.18*size,.09*size,.12*size);
+          blob('dark',side*.22*size,.062*size,.29*size,.028*size,.03*size,.025*size);
+          if(type===0) pole('cream',[side*.21,.19,-.03],[side*.31,.31,.02],.041);
+        }
+      });
+      const tail=asset(root,'Staart',0,legHeight+.37*size,-.65*size,({pole,blob})=>{
+        const length=bird?-.11:-.09*size;
+        pole(bird?'straw':color,[0,0,0],[0,bird?.096:-legHeight*.62,length],.038*size+.012);
+        if(type===0)blob('dark',0,-legHeight*.62,length,.06,.12,.064);
+      });
+      const limbMaterial=bird?'orange':pig?color:'dark';
+      const neck=asset(root,'Halsverbinding',0,0,0,({stamp})=>{
+        stamp(poleGeo,sheep?'cream':color,0,.5,0,.19*size,1,.19*size);
+      },0,false);
+      const legs=[];
+      for(const end of bird?[0]:[-1,1]) for(const side of [-1,1]) {
+        const label='Poot '+(legs.length+1);
+        const x=side*(bird?.061:.27*size),z=end*.46*size;
+        const upper=asset(root,label+' · bovenbeen',0,0,0,({stamp})=>{
+          stamp(poleGeo,limbMaterial,0,.5,0,bird?.025:.088*size,1,bird?.025:.088*size);
+        },0,false);
+        const lower=asset(root,label+' · onderbeen',0,0,0,({stamp})=>{
+          stamp(poleGeo,limbMaterial,0,.5,0,bird?.017:.064*size,1,bird?.017:.064*size);
+        },0,false);
+        const foot=asset(root,label+' · voet',x,0,z,({blob})=>{
+          blob(limbMaterial,0,.046*size,bird?.029:.011,bird?.028:.081*size,.046*size,bird?.055:.09*size);
+        },0,false);
+        legs.push({x,z,bend:bird||end<0?-1:1,upper,lower,foot});
+      }
+      root.traverse(part=>{
+        if(!part.isMesh)return;
+        part.castShadow=false;
+        delete part.userData.worldCastsShadow;
+      });
+      animationTracks.push(...animateFarmAnimal({type,index:i,root,body,head,tail,neck,legs,legHeight}));
     }
   });
   house(farm,'Kippenhok',-30.5,36.2,1.35,1.45,'plank','straw',Math.PI/2);
@@ -635,7 +731,7 @@ export function buildTropicalWorld(model) {
   greenery(farm,'Palmen tussen de erven en akkers',-52,16,21,34,185,(x,z)=>x<-50&&z>4&&
     (x<-73||z>47||x>-59&&z<17));
   greenery(mine,'Mijnrand met tropische opslag',-48,-37,28,16,185,(x,z)=>
-    !tiers.some(([tx,tz,rx,rz])=>ellipse(x,z,tx,tz,rx+2,rz+2)<1)&& (z<-40||x>-30||x<-73));
+    !mineCorridors.some(path=>distance(x,z,path)<2.2)&&!tiers.some(([tx,tz,rx,rz])=>ellipse(x,z,tx,tz,rx+2,rz+2)<1)&& (z<-40||x>-30||x<-73));
 
   greenery(basin,'Tropische begroeiing langs de buitenoever',-38,-1,15,30,225,(x,z)=>
     ring(x,z)>9.7&&ring(x,z)<13.4&&x>-46&&z>-18&&z<17);
@@ -869,6 +965,54 @@ export function buildTropicalWorld(model) {
     }
   },0,false);
 
+  // The park's original oak geometry is shared across individually editable trees.
+  const oakTemplate=new T.Group();
+  buildOak({model:oakTemplate,park:true});
+  oakTemplate.updateMatrixWorld(true);
+  const oakParts=new Map(), oakSourceGeometries=new Set();
+  oakTemplate.traverse(object=>{
+    if(!object.isMesh)return;
+    const {geometry,material}=object;
+    oakSourceGeometries.add(geometry);
+    if(!oakParts.has(material))oakParts.set(material,[]);
+    const parts=oakParts.get(material);
+    if(object.isInstancedMesh) {
+      const matrix=new T.Matrix4();
+      for(let i=0;i<object.count;i++) {
+        object.getMatrixAt(i,matrix);
+        parts.push(geometry.clone().applyMatrix4(matrix.premultiply(object.matrixWorld)));
+      }
+    } else {
+      parts.push(geometry.clone().applyMatrix4(object.matrixWorld));
+    }
+  });
+  const oakMeshes=[...oakParts].map(([material,parts])=>{
+    const geometry=mergeGeometries(parts);
+    parts.forEach(part=>part.dispose());
+    return {material,geometry};
+  });
+  oakSourceGeometries.forEach(geometry=>geometry.dispose());
+  const treeSites=[
+    [jungle,18,-39,.86],[jungle,38,-42,.68],[jungle,70,-31,.74],
+    [village,-14,-15,.56],[farm,-52,36,.61],[farm,-60,2,.82],
+    [fishing,69,-18,.61],[mangrove,64,35,.68],
+  ];
+  treeSites.forEach(([parent,x,z,size],i)=>{
+    const tree=new T.Group();
+    tree.name='Zomereik '+(i+1)+' · Stadspark';
+    tree.userData.worldObject=true;
+    tree.position.set(x,elevation(x,z)-.06,z);
+    tree.scale.setScalar(size);
+    tree.rotation.y=i*2.399;
+    parent.add(tree);
+    oakMeshes.forEach(({material,geometry},index)=>{
+      const part=mesh(tree,geometry,material,index?'Gelobde eikenbladeren':'Stam, wortels en takken');
+      part.castShadow=true;
+      part.userData.worldCastsShadow=true;
+    });
+  });
+  animationTracks.push(...animatePondFrog(fishing,elevation));
+
   const current=asset(basin,'Lichte stromingslijnen op de rivier',0,.038,0,({blob})=>{
     for(let i=0;i<225;i++) {
       const a=i/225*6.283,r=1.19+spread(.29),x=-6+25*r*Math.cos(a),z=-2+26*r*Math.sin(a);
@@ -884,12 +1028,14 @@ export function buildTropicalWorld(model) {
     assetNode.add(animationNode);
     return animationNode.uuid;
   }
-  const times=[0,1,2,3,4];
+  const loopTimes=Array.from({length:WORLD_LOOP+1},(_,i)=>i);
+  const repeat=samples=>loopTimes.map(i=>samples[i%4]);
   const rotations=(axis,angles)=>angles.flatMap(a=>new T.Quaternion().setFromAxisAngle(axis,a).toArray());
-  const clip=new T.AnimationClip('Stromend water en tropische bries',4,[
-    new T.VectorKeyframeTrack(motion(foam)+'.position',times,[0,.02,.38,.16,0].flatMap(z=>[0,0,z])),
-    new T.QuaternionKeyframeTrack(motion(current)+'.quaternion',times,rotations(up,[0,.004,.008,.004,0])),
-    new T.QuaternionKeyframeTrack(motion(palmAccent)+'.quaternion',times,rotations(new T.Vector3(0,0,1),[0,.027,0,-.021,0])),
+  const clip=new T.AnimationClip('Dieren, stromend water en tropische bries',WORLD_LOOP,[
+    ...animationTracks,
+    new T.VectorKeyframeTrack(motion(foam)+'.position',loopTimes,repeat([0,.02,.38,.16]).flatMap(z=>[0,0,z])),
+    new T.QuaternionKeyframeTrack(motion(current)+'.quaternion',loopTimes,rotations(up,repeat([0,.004,.008,.004]))),
+    new T.QuaternionKeyframeTrack(motion(palmAccent)+'.quaternion',loopTimes,rotations(new T.Vector3(0,0,1),repeat([0,.027,0,-.021]))),
   ]);
 
   for(const geo of [boxGeo,rockGeo,softGeo,poleGeo,coneGeo,diskGeo,leafGeo])geo.dispose();

@@ -3,10 +3,11 @@ import shutil
 root = Path(__file__).resolve().parent.parent
 dest = root / 'android/app/src/main/assets'
 dest.mkdir(parents=True, exist_ok=True)
-for name in ['studio-v102.js','level-v101.js','robot.js','villa.js','garden-game.js','tropical-world.js']:
+for name in ['studio-v102.js','level-v101.js','robot.js','villa.js','garden-game.js']:
     shutil.copy2(root / name, dest / name)
 html = (root / 'index.html').read_text(encoding='utf-8')
 assert 'studio-v102.js' in html and 'garden-game' in html
+html = html.replace('<option value="tropical">Magisch-tropische vallei</option>', '')
 html = html.replace('https://cdn.jsdelivr.net/npm/three@0.180.0/', './vendor/three/')
 html = html.replace('<strong>AI 3D Studio</strong>', '<strong>Garden Quest</strong>').replace('1.0.2 · Game Studio', 'Android · 1.0.2')
 html = html.replace('</style>', '''
