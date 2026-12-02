@@ -17,3 +17,6 @@ Open [Vallei · Kabouter](valley-play.html) om de omgeving te voet te bezichtige
 gebruikt de bestaande kabouter met een hoogte van 1,28 m en ondersteunt joystick, vrije camera
 en WASD. De Android-versie maakt gebruik van dezelfde wereld en kan offline worden gespeeld.
 Het script `vallei-android/build.sh` bouwt de APK met Android build-tools, Three.js 0.180.0 en een lokale ondertekeningssleutel.
+
+De looproutes, boerderijhekken, open poort en mijnkar kunnen worden gecontroleerd met
+`node test/valley-walk.test.mjs` nadat Three.js 0.180.0 lokaal is geïnstalleerd.

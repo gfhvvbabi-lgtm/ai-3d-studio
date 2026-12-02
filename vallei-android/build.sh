@@ -25,7 +25,7 @@ cp "$THREE_DIR"/examples/jsm/environments/RoomEnvironment.js "$assets/vendor/thr
 cp "$THREE_DIR"/examples/jsm/loaders/GLTFLoader.js "$assets/vendor/three/examples/jsm/loaders/"
 cp "$THREE_DIR"/examples/jsm/utils/{BufferGeometryUtils,SkeletonUtils}.js "$assets/vendor/three/examples/jsm/utils/"
 cp "$THREE_DIR/LICENSE" "$assets/vendor/three/"
-sed -e 's/be.ai3dstudio.stadspark/be.ai3dstudio.vallei/' -e 's/park-play.html/valley-play.html/' \
+sed -e 's/be.ai3dstudio.stadspark/be.ai3dstudio.vallei.explorer/' -e 's/park-play.html/valley-play.html/' \
   "$repo/stadspark-android/MainActivity.java" > "$work/MainActivity.java"
 "$ANDROID_BUILD_TOOLS/aapt2" compile --dir "$src/res" -o "$work/res.zip"
 "$ANDROID_BUILD_TOOLS/aapt2" link -I "$ANDROID_PLATFORM_JAR" --manifest "$src/AndroidManifest.xml" -A "$assets" -o "$work/unsigned.apk" "$work/res.zip"

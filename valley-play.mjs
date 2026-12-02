@@ -65,6 +65,30 @@ world.addEventListener('wheel',e=>{
 },{passive:false});
 $('zoom').onclick=()=>{zoom=zoom>5.5?2.8:zoom<4?4.8:7.8};
 
+function labelSign(post,labels) {
+  const panel=document.createElement('canvas');
+  panel.width=512;
+  panel.height=labels.length===1?138:220;
+  const brush=panel.getContext('2d');
+  brush.fillStyle='#283e32';
+  brush.fillRect(0,0,panel.width,panel.height);
+  brush.strokeStyle='#e2bc78';
+  brush.lineWidth=7;
+  brush.strokeRect(5,5,panel.width-10,panel.height-10);
+  brush.font='bold 54px system-ui';
+  brush.textAlign='center';
+  brush.textBaseline='middle';
+  brush.fillStyle='#fff4d9';
+  labels.forEach((text,i)=>brush.fillText(text,256,labels.length===1?72:62+i*99,468));
+  const map=new T.CanvasTexture(panel);
+  map.colorSpace=T.SRGBColorSpace;
+  const sign=new T.Sprite(new T.SpriteMaterial({map,toneMapped:false}));
+  sign.position.set(0,1.61,0);
+  sign.scale.set(1.75,labels.length===1?.47:.75,1);
+  post.add(sign);
+  return sign;
+}
+
 async function run(){
   const gltf=await new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb');
   const stage=new T.Scene(),mapRoot=new T.Group();
@@ -73,6 +97,10 @@ async function run(){
   stage.add(mapRoot);
   const clip=buildTropicalWorld(mapRoot);
   const walk=makeWalkMap(mapRoot);
+  const signs=[];
+  mapRoot.traverse(object=>{
+    if(object.userData.routeLabels)signs.push(labelSign(object,object.userData.routeLabels));
+  });
   const ambient=new T.AnimationMixer(mapRoot);
   ambient.clipAction(clip).play();
   const avatar=new T.Group(),body=gltf.scene;
@@ -172,10 +200,11 @@ async function run(){
     let clear=zoom;
     for(let d=.65;d<zoom;d+=.22){
       const x=target.x+eyeRay.x*d,z=target.z+eyeRay.z*d,y=target.y+eyeRay.y*d;
-      if(walk.ground(x,z)>y-.13||walk.blocked(x,z,.11)){clear=Math.max(.53,d-.15);break}
+      if(walk.ground(x,z)>y-.13||walk.blocked(x,z,.11,y-.20,.4)){clear=Math.max(.53,d-.15);break}
     }
     distance=damp(distance,clear,clear<distance?25:7,dt);
     camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
+    for(const sign of signs)sign.visible=sign.parent.position.distanceToSquared(avatar.position)<190;
     renderer.render(stage,camera);
   }
   renderer.domElement.addEventListener('webglcontextlost',event=>{

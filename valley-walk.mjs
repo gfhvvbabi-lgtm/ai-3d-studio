@@ -3,13 +3,30 @@ import * as T from 'three';
 export const WALK_RADIUS=.22;
 export const MAX_STEP=.31;
 const cell=.20, minX=-77, minZ=-54, columns=771, rows=541;
-const bounds=new T.Box3(), inverse=new T.Matrix4(), local=new T.Vector3();
+const local=new T.Vector3();
+const chunkSize=4;
+const bucketKey=(x,z)=>Math.floor(x/chunkSize)+512*Math.floor(z/chunkSize);
 
 // Rasterize only supporting surfaces. Railings, roofs and decorative meshes are excluded.
 export function makeWalkMap(model) {
   model.updateMatrixWorld(true);
   const height=new Float32Array(columns*rows).fill(-Infinity);
-  const barriers=[];
+  const barriers=new Map();
+  function addBox(object,[x,y,z,w,h,d,yaw]) {
+    const transform=new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z).premultiply(object.matrixWorld);
+    const center=new T.Vector3().setFromMatrixPosition(transform);
+    const scale=transform.getMaxScaleOnAxis();
+    const span=Math.hypot(w,d)*scale*.5+WALK_RADIUS;
+    const collider={matrix:transform.invert(),w:w/2,d:d/2,scale,
+      bottom:center.y-h*scale*.5,top:center.y+h*scale*.5};
+    for(let i=Math.floor((center.x-span)/chunkSize);i<=Math.floor((center.x+span)/chunkSize);i++) {
+      for(let j=Math.floor((center.z-span)/chunkSize);j<=Math.floor((center.z+span)/chunkSize);j++) {
+        const key=i+512*j;
+        if(!barriers.has(key))barriers.set(key,[]);
+        barriers.get(key).push(collider);
+      }
+    }
+  }
   const a=new T.Vector3(), b=new T.Vector3(), c=new T.Vector3();
   function raster(mesh) {
     const {index,attributes:{position}}=mesh.geometry;
@@ -37,29 +54,24 @@ export function makeWalkMap(model) {
   model.traverse(o=>{
     if(o.userData.walkFootprint) {
       const [w,d]=o.userData.walkFootprint;
-      barriers.push({matrix:o.matrixWorld.clone().invert(),x:o.position.x,z:o.position.z,w:w/2,d:d/2});
+      addBox(o,[0,1.35,0,w,2.7,d,0]);
     }
+    o.userData.walkBoxes?.forEach(box=>addBox(o,box));
     if(!o.isMesh)return;
     const parent=o.parent.name;
     const ground=/Doorlopend reliëf|Aardeweg|Landweg|Dorpsweg|dorpssteeg|Rondweg|Verbindingspad|Droog pad/.test(o.name);
     const terrace=/terras|ruïneplatform/.test(parent)&&/^(copper|coal|stone|lightStone)$/.test(o.name);
-    const bridge=/brug|toegangstrap|Geplaveid marktplein/.test(parent)&&o.name==='cobble';
+    const bridge=/brug|toegangstrap|Geplaveid marktplein/.test(parent)&&o.name==='cobble' ||
+      parent.startsWith('Doorlopende toegangstrap')&&o.name==='lightStone';
     const boards=/Vlonder op palen|visserssteiger/.test(parent)&&/plank|timber/.test(o.name);
     const stoneSteps=/Stenen toegangstrap/.test(parent)&&/stone|lightStone/.test(o.name);
-    if(ground||terrace||bridge||boards||stoneSteps)raster(o);
-    if(o.userData.walkBlock) {
-      bounds.setFromObject(o);
-      const p=bounds.getCenter(new T.Vector3());
-      barriers.push({matrix:inverse.makeTranslation(-p.x,0,-p.z).clone(),x:p.x,z:p.z,
-        w:(bounds.max.x-bounds.min.x)/2,d:(bounds.max.z-bounds.min.z)/2});
-    }
+    if(ground||terrace||bridge||boards||stoneSteps||o.userData.walkSurface)raster(o);
   });
-  const blocked=(x,z,radius)=>{
-    for(const o of barriers) {
-      const span=o.w+o.d+radius;
-      if(Math.abs(x-o.x)>span||Math.abs(z-o.z)>span)continue;
+  const blocked=(x,z,radius,feet=ground(x,z),bodyHeight=1.28)=>{
+    for(const o of barriers.get(bucketKey(x,z))??[]) {
+      if(o.bottom>=feet+bodyHeight||o.top<=feet+.19)continue;
       local.set(x,0,z).applyMatrix4(o.matrix);
-      if(Math.hypot(Math.max(0,Math.abs(local.x)-o.w),Math.max(0,Math.abs(local.z)-o.d))<radius)return true;
+      if(Math.hypot(Math.max(0,Math.abs(local.x)-o.w),Math.max(0,Math.abs(local.z)-o.d))*o.scale<radius)return true;
     }
     return false;
   };
