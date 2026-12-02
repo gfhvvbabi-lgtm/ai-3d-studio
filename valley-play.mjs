@@ -5,6 +5,7 @@ import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
 import { setupWork } from './valley-work.mjs';
+import { makeFirstPerson } from './valley-first-person.mjs';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { angleDelta, damp } from './preview/engine/park-motion.mjs';
 
@@ -13,7 +14,7 @@ const world=$('world'),overlay=$('overlay'),stick=$('stick');
 const keys=new Set(), joystick=new T.Vector2(), drag=new T.Vector2();
 const movement=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 let stickPointer=null,viewPointer=null,ready=false,paused=true,began=false;
-let yaw=Math.PI,pitch=.38,zoom=4.8,work;
+let yaw=Math.PI,pitch=.38,zoom=4.8,work,firstPerson=false,followPitch=.38;
 function resetInput(){
   keys.clear();joystick.set(0,0);stickPointer=viewPointer=null;
   $('thumb').style.transform='';
@@ -37,6 +38,7 @@ window.addEventListener('keydown',e=>{
     if(work?.modal())work.close();
     else pause(!paused);
   }
+  if(e.code==='KeyV'&&!e.repeat)$('view-mode').click();
   if(e.code==='KeyE'&&!e.repeat&&!paused)work?.interact();
   if(!paused&&!work?.modal()&&movement.has(e.code)){e.preventDefault();keys.add(e.code)}
 });
@@ -58,7 +60,7 @@ world.addEventListener('pointerdown',e=>{
 world.addEventListener('pointermove',e=>{
   if(viewPointer!==e.pointerId)return;
   yaw-=(e.clientX-drag.x)*.006;
-  pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.y)*.005,.13,1.16);
+  pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.y)*.005,firstPerson?-.92:.13,firstPerson?1.06:1.16);
   drag.set(e.clientX,e.clientY);
 });
 for(const event of ['pointerup','pointercancel','lostpointercapture']){
@@ -68,7 +70,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture']){
   world.addEventListener(event,e=>{if(e.pointerId===viewPointer)viewPointer=null});
 }
 world.addEventListener('wheel',e=>{
-  if(paused)return;
+  if(paused||firstPerson)return;
   e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.004,2.4,8.5);
 },{passive:false});
 $('zoom').onclick=()=>{zoom=zoom>5.5?2.8:zoom<4?4.8:7.8};
@@ -133,6 +135,18 @@ async function run(){
   renderer.toneMapping=T.ACESFilmicToneMapping;
   world.append(renderer.domElement);
   const camera=new T.PerspectiveCamera(54,1,.045,143);
+  const viewmodel=makeFirstPerson();
+  $('view-mode').onclick=()=>{
+    if(!ready||paused||work.modal())return;
+    if(!firstPerson)followPitch=pitch;
+    firstPerson=!firstPerson;
+    pitch=firstPerson?.08:followPitch;
+    $('view-mode').textContent=firstPerson?'Derde persoon':'First person';
+    $('view-mode').setAttribute('aria-pressed',String(firstPerson));
+    $('held-tool').hidden=!firstPerson;
+    $('zoom').hidden=firstPerson;
+    avatar.visible=contact.visible=!firstPerson;
+  };
   let pixelRatio=Math.min(devicePixelRatio,1.12);
   function resize(){
     camera.aspect=world.clientWidth/Math.max(1,world.clientHeight);
@@ -146,13 +160,13 @@ async function run(){
   function spawn(){
     floor=walk.ground(-2,7);
     avatar.position.set(-2,floor,7);
-    avatar.rotation.y=heading=0;yaw=Math.PI;pitch=.38;speed.set(0,0);
+    avatar.rotation.y=heading=0;yaw=Math.PI;pitch=firstPerson?.08:.38;speed.set(0,0);
     target.copy(avatar.position);target.y+=.88;
   }
   spawn();
   updateVillagers(0,0,avatar.position);
   $('home').onclick=()=>{spawn();pause(false)};
-  $('center').onclick=()=>{yaw=heading+Math.PI;pitch=.38};
+  $('center').onclick=()=>{yaw=heading+Math.PI;pitch=firstPerson?.08:.38};
   function move(dx,dz){
     const from=avatar.position;
     function step(x,z){
@@ -212,15 +226,23 @@ async function run(){
     subject.y+=.87;
     target.lerp(subject,raw?1-Math.exp(-10*dt):1);
     eyeRay.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-    let clear=zoom;
-    for(let d=.65;d<zoom;d+=.22){
-      const x=target.x+eyeRay.x*d,z=target.z+eyeRay.z*d,y=target.y+eyeRay.y*d;
-      if(walk.ground(x,z)>y-.13||walk.blocked(x,z,.11,y-.20,.4)){clear=Math.max(.53,d-.15);break}
+    if(firstPerson){
+      camera.position.copy(avatar.position);
+      camera.position.y+=1.02+Math.sin(phase*2)*.012*gait;
+      subject.copy(camera.position).addScaledVector(eyeRay,-1);
+      camera.lookAt(subject);
+    }else{
+      let clear=zoom;
+      for(let d=.65;d<zoom;d+=.22){
+        const x=target.x+eyeRay.x*d,z=target.z+eyeRay.z*d,y=target.y+eyeRay.y*d;
+        if(walk.ground(x,z)>y-.13||walk.blocked(x,z,.11,y-.20,.4)){clear=Math.max(.53,d-.15);break}
+      }
+      distance=damp(distance,clear,clear<distance?25:7,dt);
+      camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
     }
-    distance=damp(distance,clear,clear<distance?25:7,dt);
-    camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
     for(const sign of signs)sign.visible=sign.parent.position.distanceToSquared(avatar.position)<190;
     renderer.render(stage,camera);
+    if(firstPerson)viewmodel.render(renderer,camera.aspect,work.equipped(),gait,phase,work.actionPose());
   }
   renderer.domElement.addEventListener('webglcontextlost',event=>{
     event.preventDefault();renderer.setAnimationLoop(null);

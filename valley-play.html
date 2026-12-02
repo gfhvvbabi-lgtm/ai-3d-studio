@@ -12,11 +12,13 @@
 <header>
   <strong>Magisch-tropische vallei</strong>
   <span id="region">Laden…</span>
+  <button id="view-mode" type="button" aria-pressed="false" aria-label="First person">First person</button>
   <button id="center" type="button" aria-label="Camera achter kabouter">Camera</button>
   <button id="pause" type="button" aria-label="Pauzeren">Ⅱ</button>
 </header>
 <div id="touch" hidden>
   <div id="stick" aria-label="Joystick"><span id="thumb"></span></div>
+  <button id="held-tool" type="button" aria-label="Gereedschap wisselen" hidden>Lege handen</button>
   <button id="bag" type="button" aria-label="Rugzak en vaardigheden">Rugzak</button>
   <div id="action-box">
     <progress id="work-progress" max="1" value="0" aria-label="Actievoortgang" hidden></progress>
@@ -45,6 +47,6 @@
     <button id="home" type="button" hidden>Terug naar het dorp</button>
   </div>
 </section>
-<script type="module" src="./valley-play.mjs?v=skills1"></script>
+<script type="module" src="./valley-play.mjs?v=fp1"></script>
 </body>
 </html>

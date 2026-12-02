@@ -6,7 +6,20 @@ export function setupWork(stage,walk,player,active) {
   const state=loadSkills({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
   const action=ui('valley-action'),panel=ui('work-panel'),report=ui('work-report');
   let nearest,task,tick=0,messageTime=0;
-  let mode='bag';
+  let mode='bag',heldKind='';
+  const categoryNames={'':'Lege handen',mining:'Houweel',wood:'Bijl',fishing:'Hengel'};
+  const categories=Object.keys(categoryNames);
+  function equip(kind){
+    heldKind=kind;
+    ui('held-tool').textContent=categoryNames[kind];
+  }
+  ui('held-tool').onclick=()=>equip(categories[(categories.indexOf(heldKind)+1)%categories.length]);
+  function equipped(){
+    if(heldKind==='mining')return state.items.copperPick?'copperPick':state.items.pick?'pick':'basicPick';
+    if(heldKind==='wood')return state.items.axe?'axe':'basicAxe';
+    if(heldKind==='fishing')return state.items.rod?'rod':'basicRod';
+    return '';
+  }
   const geometry={
     log:new T.CylinderGeometry(.13,.21,.85,7),leaf:new T.IcosahedronGeometry(.42,0),
     rock:new T.IcosahedronGeometry(.39,0),board:new T.BoxGeometry(.78,.12,.43),
@@ -121,13 +134,15 @@ export function setupWork(stage,walk,player,active) {
     if(site.marker.cooldown>0){announce('Deze plek herstelt even.');return;}
     const upgraded=site.skill==='wood'?state.items.axe:site.skill==='fishing'?state.items.rod:state.items.copperPick;
     const duration=upgraded?1.12:1.8;
+    equip(site.skill);
     task={site,duration,time:0};
     ui('work-progress').value=0;
     ui('work-progress').hidden=false;
   }
   action.onclick=interact;
   return {
-    modal:()=>!panel.hidden,close,cancel:()=>stop(),interact,
+    modal:()=>!panel.hidden,close,cancel:()=>stop(),interact,equipped,
+    actionPose:()=>task?{kind:task.site.skill,progress:task.time/task.duration}:null,
     update(dt,time) {
       tick+=dt;
       if(messageTime>0&&(messageTime-=dt)<=0)report.hidden=true;
