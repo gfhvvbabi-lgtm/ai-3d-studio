@@ -4,6 +4,7 @@ import { buildTropicalWorld } from './tropical-world.js';
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
+import { setupWork } from './valley-work.mjs';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { angleDelta, damp } from './preview/engine/park-motion.mjs';
 
@@ -12,7 +13,7 @@ const world=$('world'),overlay=$('overlay'),stick=$('stick');
 const keys=new Set(), joystick=new T.Vector2(), drag=new T.Vector2();
 const movement=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 let stickPointer=null,viewPointer=null,ready=false,paused=true,began=false;
-let yaw=Math.PI,pitch=.38,zoom=4.8;
+let yaw=Math.PI,pitch=.38,zoom=4.8,work;
 function resetInput(){
   keys.clear();joystick.set(0,0);stickPointer=viewPointer=null;
   $('thumb').style.transform='';
@@ -20,6 +21,7 @@ function resetInput(){
 function pause(value){
   if(!ready)return;
   paused=value;resetInput();
+  if(value){work?.close();work?.cancel();}
   overlay.hidden=!value;$('touch').hidden=value;
   $('title').textContent=began?'Gepauzeerd':'Verken de vallei';
   $('start').textContent=began?'Verder lopen':'Start';
@@ -31,8 +33,12 @@ $('pause').onclick=()=>pause(!paused);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&began)pause(true)});
 window.addEventListener('blur',resetInput);
 window.addEventListener('keydown',e=>{
-  if(e.code==='Escape'&&!e.repeat)pause(!paused);
-  if(!paused&&movement.has(e.code)){e.preventDefault();keys.add(e.code)}
+  if(e.code==='Escape'&&!e.repeat){
+    if(work?.modal())work.close();
+    else pause(!paused);
+  }
+  if(e.code==='KeyE'&&!e.repeat&&!paused)work?.interact();
+  if(!paused&&!work?.modal()&&movement.has(e.code)){e.preventDefault();keys.add(e.code)}
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
 function steer(e){
@@ -122,6 +128,7 @@ async function run(){
   }));
   contact.rotation.x=-Math.PI/2;stage.add(contact);
   const updateVillagers=buildVillagers(stage,gltf.scene,walk,size,contact);
+  work=setupWork(stage,walk,avatar,()=>ready&&!paused);
   const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
   renderer.toneMapping=T.ACESFilmicToneMapping;
   world.append(renderer.domElement);
@@ -168,6 +175,7 @@ async function run(){
         if(slowTime/frameWindow>.60&&pixelRatio>.66){pixelRatio=Math.max(.66,pixelRatio-.15);resize()}
         frameWindow=slowTime=0;
       }
+      if(work.modal())resetInput();
       intent.copy(joystick);
       intent.x+=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
       intent.y+=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
@@ -194,6 +202,7 @@ async function run(){
       body.position.y=restY+Math.abs(Math.sin(phase))*.033*gait;
       pose(gait,phase,0,0,time,pace);
       updateVillagers(dt,time,avatar.position);
+      work.update(dt,time);
       const {x,z}=avatar.position;
       $('region').textContent=x<-27&&z<-8?'Mijnterrassen':((x<-23&&z>13)||(x<-8&&z>32))?'Boerderij':
         x>11&&z>24?'Mangrovemoeras':x>25&&z<-23?'Waterval':x>28?'Visvijver':'Markteiland';
@@ -221,8 +230,8 @@ async function run(){
   });
   $('region').textContent='Markteiland';
   $('help').textContent=matchMedia('(pointer:coarse)').matches
-    ? 'Loop met de joystick. Sleep rechts over het beeld om rond te kijken.'
-    : 'Loop met WASD, de pijltjes of de joystick. Sleep over het beeld om rond te kijken.';
+    ? 'Loop met de joystick. Volg de ruitjes bij het plein om hout en steen te verzamelen.'
+    : 'Loop met WASD of de joystick. Gebruik E of de actieknop bij een ruitje.';
   $('start').hidden=false;ready=true;pause(true);
   renderer.setAnimationLoop(frame);
 }

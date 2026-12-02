@@ -15,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 assets="$work/assets"
 mkdir -p "$assets"/{preview/assets,preview/engine,vendor/three/build,vendor/three/examples/jsm/{environments,loaders,utils}} "$work/classes" "$work/dex"
-cp "$repo"/valley-play.{html,css,mjs} "$repo"/valley-walk.mjs "$repo"/valley-avatar.mjs "$repo"/valley-npcs.mjs "$assets/"
+cp "$repo"/valley-play.{html,css,mjs} "$repo"/valley-walk.mjs "$repo"/valley-avatar.mjs "$repo"/valley-npcs.mjs "$repo"/valley-{work,skills}.mjs "$assets/"
 cp "$repo"/tropical-{world,motion}.js "$assets/"
 sed -i 's|https://cdn.jsdelivr.net/npm/three@0.180.0/|./vendor/three/|g' "$assets/valley-play.html"
 cp "$repo"/preview/assets/paddenstoelpersonage.glb "$assets/preview/assets/"
@@ -26,6 +26,7 @@ cp "$THREE_DIR"/examples/jsm/loaders/GLTFLoader.js "$assets/vendor/three/example
 cp "$THREE_DIR"/examples/jsm/utils/{BufferGeometryUtils,SkeletonUtils}.js "$assets/vendor/three/examples/jsm/utils/"
 cp "$THREE_DIR/LICENSE" "$assets/vendor/three/"
 sed -e 's/be.ai3dstudio.stadspark/be.ai3dstudio.vallei.bewoners/' -e 's/park-play.html/valley-play.html/' \
+  -e '/setJavaScriptEnabled(true);/a\        web.getSettings().setDomStorageEnabled(true);' \
   "$repo/stadspark-android/MainActivity.java" > "$work/MainActivity.java"
 "$ANDROID_BUILD_TOOLS/aapt2" compile --dir "$src/res" -o "$work/res.zip"
 "$ANDROID_BUILD_TOOLS/aapt2" link -I "$ANDROID_PLATFORM_JAR" --manifest "$src/AndroidManifest.xml" -A "$assets" -o "$work/unsigned.apk" "$work/res.zip"

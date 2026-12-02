@@ -3,6 +3,7 @@ import * as T from 'three';
 import { buildTropicalWorld } from '../tropical-world.js';
 import { makeWalkMap, WALK_RADIUS } from '../valley-walk.mjs';
 import { villagers, validatePatrol } from '../valley-npcs.mjs';
+import { sites } from '../valley-skills.mjs';
 
 const world = new T.Group();
 buildTropicalWorld(world);
@@ -50,3 +51,11 @@ for(const {points} of villagers) {
   assert.deepEqual(validatePatrol(points.slice().reverse(),map),points.slice().reverse());
 }
 console.log('Looproutes van alle valleikabouters gecontroleerd in beide richtingen');
+
+for(const site of sites) {
+  const close=Array.from(visited).some(k=>{
+    const x=k%width/cellsPerMeter+originX,z=Math.floor(k/width)/cellsPerMeter+originZ;
+    return Math.hypot(site.x-x,site.z-z)<1.6&&Math.abs(map.ground(x,z)-map.ground(site.x,site.z))<.7;
+  });
+  assert(close,site.id+' is bereikbaar');
+}

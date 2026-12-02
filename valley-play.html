@@ -17,8 +17,26 @@
 </header>
 <div id="touch" hidden>
   <div id="stick" aria-label="Joystick"><span id="thumb"></span></div>
+  <button id="bag" type="button" aria-label="Rugzak en vaardigheden">Rugzak</button>
+  <div id="action-box">
+    <progress id="work-progress" max="1" value="0" aria-label="Actievoortgang" hidden></progress>
+    <button id="valley-action" type="button" hidden>Actie</button>
+  </div>
   <button id="zoom" type="button" aria-label="Wissel kijkafstand">Zoom</button>
 </div>
+<output id="work-report" role="status" hidden></output>
+<section id="work-panel" aria-label="Rugzak en vaardigheden" hidden>
+  <div class="work-dialog">
+    <div class="work-heading"><h2 id="work-title">Rugzak</h2><button id="work-close" type="button">Sluiten</button></div>
+    <nav aria-label="Vallei menu">
+      <button id="work-bag" type="button">Rugzak</button>
+      <button id="work-skills" type="button">Vaardigheden</button>
+      <button id="work-craft" type="button">Werkbank</button>
+      <button id="work-guide" type="button">Op pad</button>
+    </nav>
+    <div id="work-content"></div>
+  </div>
+</section>
 <section id="overlay" aria-labelledby="title">
   <div class="dialog">
     <h1 id="title">Verken de vallei</h1>
@@ -27,6 +45,6 @@
     <button id="home" type="button" hidden>Terug naar het dorp</button>
   </div>
 </section>
-<script type="module" src="./valley-play.mjs"></script>
+<script type="module" src="./valley-play.mjs?v=skills1"></script>
 </body>
 </html>
