@@ -170,7 +170,7 @@ async function load(id) {
     $('import').disabled=$('export').disabled=$('project').disabled=true;
     try {
       say('Magisch-tropische vallei laden…');
-      ({buildTropicalWorld}=await import('./tropical-world.js?v=2'));
+      ({buildTropicalWorld}=await import('./tropical-world.js?v=3'));
     } catch (error) {
       $('project').value=project??'robot';
       say('De vallei kon niet worden geladen: '+error.message);

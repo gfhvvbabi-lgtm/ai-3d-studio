@@ -12,3 +12,8 @@ en open die later via **Open GLB**.
 De zomereiken en de boomkikker gebruiken de modellen uit Stadspark. De boerderijdieren
 lopen en grazen of pikken in hun eigen omheining. De boomkikker zit aan de zuidoostoever van de
 visvijver. In de mijnen lopen twee doorlopende trappen naar de koperterrassen en het goud- en zilverterras.
+
+Open [Vallei · Kabouter](valley-play.html) om de omgeving te voet te bezichtigen. De verkenner
+gebruikt de bestaande kabouter met een hoogte van 1,28 m en ondersteunt joystick, vrije camera
+en WASD. De Android-versie maakt gebruik van dezelfde wereld en kan offline worden gespeeld.
+Het script `vallei-android/build.sh` bouwt de APK met Android build-tools, Three.js 0.180.0 en een lokale ondertekeningssleutel.

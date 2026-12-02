@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vallei · Kabouter</title>
+<link rel="stylesheet" href="./valley-play.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<main id="world" aria-label="3D-vallei"></main>
+<header>
+  <strong>Magisch-tropische vallei</strong>
+  <span id="region">Laden…</span>
+  <button id="center" type="button" aria-label="Camera achter kabouter">Camera</button>
+  <button id="pause" type="button" aria-label="Pauzeren">Ⅱ</button>
+</header>
+<div id="touch" hidden>
+  <div id="stick" aria-label="Joystick"><span id="thumb"></span></div>
+  <button id="zoom" type="button" aria-label="Wissel kijkafstand">Zoom</button>
+</div>
+<section id="overlay" aria-labelledby="title">
+  <div class="dialog">
+    <h1 id="title">Verken de vallei</h1>
+    <p id="help" role="status">De wereld wordt geladen…</p>
+    <button id="start" type="button" hidden>Start</button>
+    <button id="home" type="button" hidden>Terug naar het dorp</button>
+  </div>
+</section>
+<script type="module" src="./valley-play.mjs"></script>
+</body>
+</html>

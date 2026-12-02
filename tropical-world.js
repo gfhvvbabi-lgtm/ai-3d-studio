@@ -241,7 +241,7 @@ export function buildTropicalWorld(model) {
     return asset(parent,name,x,elevation(x,z),z,draw,rotation);
   }
   function house(parent,name,x,z,w,d,wall,roof,angle=0,floor=elevation(x,z),forge=false) {
-    return asset(parent,name,x,floor,z,({box,rock,pole})=>{
+    const building=asset(parent,name,x,floor,z,({box,rock,pole})=>{
       const h=w*.48, rise=w*.44;
       box('stone',0,-.045,0,w+.42,.73,d+.42);
       box(wall,0,h/2+.24,0,w,h,d);
@@ -307,6 +307,8 @@ export function buildTropicalWorld(model) {
         }
       }
     },angle);
+    building.userData.walkFootprint=[w,d];
+    return building;
   }
 
   baseAsset(village,'Geplaveid marktplein',-6,1,({box,stamp})=>{
@@ -360,7 +362,7 @@ export function buildTropicalWorld(model) {
   function bridge(name,a,b,width,rise,materialKey) {
     const [ax,az]=a,[bx,bz]=b,l=Math.hypot(bx-ax,bz-az),x=midpoint(ax,bx),z=midpoint(az,bz);
     const angle=Math.atan2(-(bz-az),bx-ax);
-    const ay=elevation(ax,az),by=elevation(bx,bz);
+    const ay=Math.max(.85,elevation(ax,az)),by=Math.max(1.13,elevation(bx,bz));
     asset(village,name,x,0,z,({box,rock})=>{
       const arc=t=>Math.max(0,1-(2*t-1)**2);
       const surface=t=>T.MathUtils.lerp(ay,by,t)+.12+rise*arc(t);
@@ -382,6 +384,10 @@ export function buildTropicalWorld(model) {
   }
   bridge('Brede stenen boogbrug naar de visvijver',[17,2],[29,2],3.7,2,'stone');
   bridge('Smalle zuidbrug',[4,20],[5,32],1.85,1.25,'stone');
+  route(farm,'Landweg · oprit zuidbrug',[[5,31.7],[4.4,33],[2.5,35],[-2,36.8],[-11,38]],2.25,
+    'dirt',(x,z)=>Math.max(elevation(x,z)+.065,1.23-Math.max(0,z-33)*.035));
+  route(village,'Dorpsweg · oprit stenen boogbrug',[[15.5,2],[16.2,2],[17.22,2]],2.6,
+    'cobble',(x,z)=>Math.max(elevation(x,z)+.075,.97));
 
   function terrace(parent,name,x,z,rx,rz,top,key) {
     const foundation=elevation(x,z);
@@ -518,6 +524,8 @@ export function buildTropicalWorld(model) {
   }
   mineStairs('Doorlopende toegangstrap · koperterrassen',copperAscent);
   mineStairs('Doorlopende toegangstrap · goud- en zilverterras',preciousAscent);
+  route(mine,'Verbindingspad · goud- en zilvertrap',[[-44,-18],[-40,-20],[-36.5,-21.5],[-33,-23]],2.25,
+    'dirt',(x,z)=>Math.max(elevation(x,z)+.065,1.30));
   route(mine,'Verbindingspad naar de kopertrap',[[-46,-11],[-53,-10],[-60,-9],[-64,-10],[-66,-13]],1.9);
   asset(mine,'Bereikbare goud- en zilveraders bovenaan de trap',-34.6,8.5,-49.2,({rock,stamp})=>{
     const gold=new T.Color(0xe9a33b).getHex(), silver=0xd2dbe3;
@@ -859,7 +867,7 @@ export function buildTropicalWorld(model) {
       }
     });
   }
-  boardwalk(fishing,'Houten visserssteiger op palen',[[34,-3,1.13],[39,-4,.71],[42,-4,.71],[45,-4,.71],[45,-5.7,.91]],1.73);
+  boardwalk(fishing,'Houten visserssteiger op palen',[[31.1,-.8,1.23],[32.6,-2,1.23],[34,-3,1.13],[39,-4,.71],[42,-4,.71],[45,-4,.71],[45,-5.7,.91]],1.73);
   house(fishing,'Vissershut op palen',47,-8,4,3.4,'plank','straw',Math.PI/2,1.15);
   asset(fishing,'Dragende palen van de vissershut',47,0,-8,({pole,box})=>{
     for(const x of [-1.6,1.6])for(const z of [-1.8,1.8])
@@ -899,7 +907,7 @@ export function buildTropicalWorld(model) {
   },0,false);
 
   const boardwalks=[
-    [[4,32,1.22],[9,33,1.09],[12,37,1.19],[20,37,1.17],[24,40,1.35]],
+    [[4.8,32.45,1.23],[7.2,32.7,1.18],[9,33,1.09],[12,37,1.19],[20,37,1.17],[24,40,1.35]],
     [[24,40,1.35],[23,34,1.28],[25,31,1.29],[30,29,1.35],[37,28,1.37],[40,26,1.35],[40,24,1.37]],
     [[24,40,1.35],[29,43,1.38],[31,48,1.34],[35,52,1.33],[39,52,1.35]],
     [[29,43,1.38],[36,43,1.4],[40,45,1.42],[47,45,1.52],[50,44,1.68]],

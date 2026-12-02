@@ -1,0 +1,199 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildTropicalWorld } from './tropical-world.js';
+import { makeWalkMap } from './valley-walk.mjs';
+import { setupRig } from './valley-avatar.mjs';
+import { angleDelta, damp } from './preview/engine/park-motion.mjs';
+
+const $=id=>document.getElementById(id);
+const world=$('world'),overlay=$('overlay'),stick=$('stick');
+const keys=new Set(), joystick=new T.Vector2(), drag=new T.Vector2();
+const movement=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
+let stickPointer=null,viewPointer=null,ready=false,paused=true,began=false;
+let yaw=Math.PI,pitch=.38,zoom=4.8;
+function resetInput(){
+  keys.clear();joystick.set(0,0);stickPointer=viewPointer=null;
+  $('thumb').style.transform='';
+}
+function pause(value){
+  if(!ready)return;
+  paused=value;resetInput();
+  overlay.hidden=!value;$('touch').hidden=value;
+  $('title').textContent=began?'Gepauzeerd':'Verken de vallei';
+  $('start').textContent=began?'Verder lopen':'Start';
+  $('home').hidden=!began;
+  if(!value)began=true;
+}
+$('start').onclick=()=>pause(false);
+$('pause').onclick=()=>pause(!paused);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&began)pause(true)});
+window.addEventListener('blur',resetInput);
+window.addEventListener('keydown',e=>{
+  if(e.code==='Escape'&&!e.repeat)pause(!paused);
+  if(!paused&&movement.has(e.code)){e.preventDefault();keys.add(e.code)}
+});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+function steer(e){
+  const b=stick.getBoundingClientRect(),r=b.width*.32;
+  joystick.set((e.clientX-b.x-b.width/2)/r,(e.clientY-b.y-b.height/2)/r).clampLength(0,1);
+  $('thumb').style.transform=`translate(${joystick.x*r}px,${joystick.y*r}px)`;
+}
+stick.addEventListener('pointerdown',e=>{
+  if(stickPointer!==null||paused)return;
+  stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);steer(e);
+});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickPointer)steer(e)});
+world.addEventListener('pointerdown',e=>{
+  if(paused||viewPointer!==null)return;
+  viewPointer=e.pointerId;world.setPointerCapture(e.pointerId);drag.set(e.clientX,e.clientY);
+});
+world.addEventListener('pointermove',e=>{
+  if(viewPointer!==e.pointerId)return;
+  yaw-=(e.clientX-drag.x)*.006;
+  pitch=T.MathUtils.clamp(pitch+(e.clientY-drag.y)*.005,.13,1.16);
+  drag.set(e.clientX,e.clientY);
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture']){
+  stick.addEventListener(event,e=>{
+    if(e.pointerId===stickPointer){stickPointer=null;joystick.set(0,0);$('thumb').style.transform=''}
+  });
+  world.addEventListener(event,e=>{if(e.pointerId===viewPointer)viewPointer=null});
+}
+world.addEventListener('wheel',e=>{
+  if(paused)return;
+  e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.004,2.4,8.5);
+},{passive:false});
+$('zoom').onclick=()=>{zoom=zoom>5.5?2.8:zoom<4?4.8:7.8};
+
+async function run(){
+  const gltf=await new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb');
+  const stage=new T.Scene(),mapRoot=new T.Group();
+  stage.background=new T.Color(0xadcfc5);
+  stage.fog=new T.Fog(0xadcfc5,54,132);
+  stage.add(mapRoot);
+  const clip=buildTropicalWorld(mapRoot);
+  const walk=makeWalkMap(mapRoot);
+  const ambient=new T.AnimationMixer(mapRoot);
+  ambient.clipAction(clip).play();
+  const avatar=new T.Group(),body=gltf.scene;
+  const pose=setupRig(body);
+  const size=new T.Box3().setFromObject(body,true);
+  const height=1.28;
+  const scale=height/(size.max.y-size.min.y);
+  body.scale.setScalar(scale);body.position.y=-size.min.y*scale;
+  const restY=body.position.y;
+  avatar.add(body);stage.add(avatar);
+  const sun=new T.DirectionalLight(0xffe6c6,2.15);
+  sun.position.set(-45,64,28);
+  stage.add(sun,new T.HemisphereLight(0xe4f6ff,0xa9a078,1.35));
+  const contact=new T.Mesh(new T.CircleGeometry(.33,24),new T.MeshBasicMaterial({
+    color:0x151f19,opacity:.27,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
+  }));
+  contact.rotation.x=-Math.PI/2;stage.add(contact);
+  const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+  renderer.toneMapping=T.ACESFilmicToneMapping;
+  world.append(renderer.domElement);
+  const camera=new T.PerspectiveCamera(54,1,.045,143);
+  let pixelRatio=Math.min(devicePixelRatio,1.12);
+  function resize(){
+    camera.aspect=world.clientWidth/Math.max(1,world.clientHeight);
+    camera.updateProjectionMatrix();renderer.setPixelRatio(pixelRatio);
+    renderer.setSize(world.clientWidth,world.clientHeight,false);
+  }
+  resize();addEventListener('resize',resize);
+  let floor,heading=0,phase=0,gait=0;
+  let time=0,last=0,frameWindow=0,slowTime=0,distance=zoom;
+  const speed=new T.Vector2(),intent=new T.Vector2(),target=new T.Vector3(),eyeRay=new T.Vector3(),subject=new T.Vector3();
+  function spawn(){
+    floor=walk.ground(-2,7);
+    avatar.position.set(-2,floor,7);
+    avatar.rotation.y=heading=0;yaw=Math.PI;pitch=.38;speed.set(0,0);
+    target.copy(avatar.position);target.y+=.88;
+  }
+  spawn();
+  $('home').onclick=()=>{spawn();pause(false)};
+  $('center').onclick=()=>{yaw=heading+Math.PI;pitch=.38};
+  function move(dx,dz){
+    const from=avatar.position;
+    function step(x,z){
+      if(!walk.canWalk(x,z,floor))return false;
+      from.x=x;from.z=z;floor=walk.ground(x,z);return true;
+    }
+    if(!step(from.x+dx,from.z+dz)){
+      step(from.x+dx,from.z);
+      step(from.x,from.z+dz);
+    }
+  }
+  function frame(now){
+    const raw=last?(now-last)*.001:0;last=now;
+    const dt=Math.min(.055,raw);
+    if(!paused){
+      time+=dt;ambient.update(dt);
+      frameWindow+=raw;
+      if(raw>.034)slowTime+=raw;
+      if(frameWindow>3){
+        if(slowTime/frameWindow>.60&&pixelRatio>.66){pixelRatio=Math.max(.66,pixelRatio-.15);resize()}
+        frameWindow=slowTime=0;
+      }
+      intent.copy(joystick);
+      intent.x+=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+      intent.y+=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
+      intent.clampLength(0,1);
+      const power=intent.length();
+      const magnitude=power>.085?3.7*(power-.085)/.915:0;
+      if(power>.085){
+        const {x,y}=intent;
+        intent.set(x*Math.cos(yaw)+y*Math.sin(yaw),-x*Math.sin(yaw)+y*Math.cos(yaw)).normalize();
+        const desired=Math.atan2(intent.x,intent.y);
+        heading+=angleDelta(heading,desired)*(1-Math.exp(-15*dt));
+      }
+      speed.x=damp(speed.x,intent.x*magnitude,14,dt);
+      speed.y=damp(speed.y,intent.y*magnitude,14,dt);
+      const oldX=avatar.position.x,oldZ=avatar.position.z;
+      const n=Math.max(1,Math.ceil(speed.length()*dt/.065));
+      for(let i=0;i<n;i++)move(speed.x*dt/n,speed.y*dt/n);
+      const walked=Math.hypot(avatar.position.x-oldX,avatar.position.z-oldZ);
+      const pace=dt?Math.min(1,walked/dt/3.7):0;
+      phase+=walked*6.9;
+      gait=damp(gait,Math.min(1,pace*2.7),15,dt);
+      avatar.position.y=damp(avatar.position.y,floor,22,dt);
+      avatar.rotation.y=heading;
+      body.position.y=restY+Math.abs(Math.sin(phase))*.033*gait;
+      pose(gait,phase,0,0,time,pace);
+      const {x,z}=avatar.position;
+      $('region').textContent=x<-27&&z<-8?'Mijnterrassen':x<-23&&z>13?'Boerderij':
+        x>11&&z>24?'Mangrovemoeras':x>25&&z<-23?'Waterval':x>28?'Visvijver':'Markteiland';
+    }
+    contact.position.set(avatar.position.x,floor+.012,avatar.position.z);
+    subject.copy(avatar.position);
+    subject.y+=.87;
+    target.lerp(subject,raw?1-Math.exp(-10*dt):1);
+    eyeRay.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+    let clear=zoom;
+    for(let d=.65;d<zoom;d+=.22){
+      const x=target.x+eyeRay.x*d,z=target.z+eyeRay.z*d,y=target.y+eyeRay.y*d;
+      if(walk.ground(x,z)>y-.13||walk.blocked(x,z,.11)){clear=Math.max(.53,d-.15);break}
+    }
+    distance=damp(distance,clear,clear<distance?25:7,dt);
+    camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
+    renderer.render(stage,camera);
+  }
+  renderer.domElement.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();renderer.setAnimationLoop(null);
+    pause(true);$('title').textContent='3D-weergave onderbroken';
+    $('help').textContent='Herstart de vallei om verder te gaan.';
+    $('start').textContent='Herstart';$('start').onclick=()=>location.reload();
+  });
+  $('region').textContent='Markteiland';
+  $('help').textContent=matchMedia('(pointer:coarse)').matches
+    ? 'Loop met de joystick. Sleep rechts over het beeld om rond te kijken.'
+    : 'Loop met WASD, de pijltjes of de joystick. Sleep over het beeld om rond te kijken.';
+  $('start').hidden=false;ready=true;pause(true);
+  renderer.setAnimationLoop(frame);
+}
+run().catch(error=>{
+  console.error(error);
+  $('title').textContent='De vallei kon niet worden geopend';
+  $('help').textContent=error.message;
+  $('start').textContent='Opnieuw proberen';$('start').hidden=false;$('start').onclick=()=>location.reload();
+});
