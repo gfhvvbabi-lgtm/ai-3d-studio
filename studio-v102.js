@@ -164,13 +164,15 @@ async function load(id) {
     $('project').value = project;
     return;
   }
-  let buildTropicalWorld, buildFortress;
-  if (id === 'tropical' || id === 'fortress') {
+  let buildTropicalWorld, buildFortress, blokgloed;
+  if (id === 'tropical' || id === 'fortress' || id === 'blokgloed') {
     importing=true;
     $('import').disabled=$('export').disabled=$('project').disabled=true;
     try {
       say($('project').selectedOptions[0].textContent+' laden…');
-      if (id === 'fortress') {
+      if (id === 'blokgloed') {
+        ({scene:blokgloed}=await new GLTFLoader().loadAsync('./assets/blokgloed/blokgloed.glb'));
+      } else if (id === 'fortress') {
         const fortress=await import('./fortress-world.js?v=1');
         await fortress.prepareFortress();
         ({buildFortress}=fortress);
@@ -181,7 +183,7 @@ async function load(id) {
       }
     } catch (error) {
       $('project').value=project??'robot';
-      say('De kaart kon niet worden geladen: '+error.message);
+      say('Het project kon niet worden geladen: '+error.message);
       return;
     } finally {
       importing=false;
@@ -201,6 +203,12 @@ async function load(id) {
   } else if (id === 'fortress') {
     model.name='Ruïnevesting';
     buildFortress(model);
+  } else if (id === 'blokgloed') {
+    model.name = 'Blokgloed · 3D-blokken';
+    blokgloed.traverse(object => {
+      if (object.isMesh) object.castShadow = object.receiveShadow = true;
+    });
+    model.add(...blokgloed.children.slice());
   } else if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer});
   } else if (id === 'garden') {
@@ -282,7 +290,7 @@ $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer)
 $('export').onclick=async()=>{if(exporting||importing)return;if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(isWorld()||project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['level','neon','robot','villa','test','garden','tropical','fortress'].includes(requested) ? requested : 'robot';
+const initialProject = ['level','neon','robot','villa','test','garden','tropical','fortress','blokgloed'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset=false;
