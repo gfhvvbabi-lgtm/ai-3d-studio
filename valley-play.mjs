@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildTropicalWorld } from './tropical-world.js?v=6';
+import { buildTropicalWorld, prepareValleyGrass } from './tropical-world.js?v=7';
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
@@ -101,12 +101,14 @@ function labelSign(post,labels) {
 }
 
 async function run(){
+  await prepareValleyGrass();
   const gltf=await new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb');
   const stage=new T.Scene(),mapRoot=new T.Group();
   stage.background=new T.Color(0xadcfc5);
   stage.fog=new T.Fog(0xadcfc5,54,132);
   stage.add(mapRoot);
   const clip=buildTropicalWorld(mapRoot);
+  const grassTiles=mapRoot.getObjectByName('HD-gras · gazons en oevers')?.children??[];
   const walk=makeWalkMap(mapRoot);
   const signs=[];
   mapRoot.traverse(object=>{
@@ -241,6 +243,10 @@ async function run(){
       camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
     }
     for(const sign of signs)sign.visible=sign.parent.position.distanceToSquared(avatar.position)<190;
+    for(const tile of grassTiles){
+      const dx=tile.position.x+10-avatar.position.x,dz=tile.position.z+10-avatar.position.z;
+      tile.visible=dx*dx+dz*dz<44*44;
+    }
     renderer.render(stage,camera);
     if(firstPerson)viewmodel.render(renderer,camera.aspect,work.equipped(),gait,phase,work.actionPose());
   }

@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { addValleyGrass } from './tropical-grass.js';
+import { addValleyGrass, paintValleyGrass } from './tropical-grass.js?v=hd1';
+export { prepareValleyGrass } from './tropical-grass.js?v=hd1';
 import { buildOak } from './preview/engine/oak.mjs';
 import { animateFarmAnimal, animatePondFrog, WORLD_LOOP } from './tropical-motion.js';
 
@@ -206,7 +207,8 @@ export function buildTropicalWorld(model) {
   }
   terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   terrain.computeVertexNormals();
-  mesh(basin,terrain,land,'Doorlopend reliëf met rivierbedding').userData.worldObject=true;
+  const groundMaterial=paintValleyGrass(terrain,land,(x,y,z)=>y>.56&&!swamp(x,z)&&(z>=-27||x>=-30));
+  mesh(basin,terrain,groundMaterial,'Doorlopend reliëf met rivierbedding').userData.worldObject=true;
 
   function water(parent,name,accept) {
     const vertices=[], shades=[];
@@ -1155,7 +1157,7 @@ export function buildTropicalWorld(model) {
   animationTracks.push(...animatePondFrog(fishing,elevation));
 
   const grasses=new T.Group();
-  grasses.name='Gestileerd gras · gazons en oevers';
+  grasses.name='HD-gras · gazons en oevers';
   grasses.userData.worldArea=true;
   basin.add(grasses);
   const grassRoads=walkingRoutes.flatMap(({width,line})=>{
