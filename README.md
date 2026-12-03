@@ -20,3 +20,9 @@ Het script `vallei-android/build.sh` bouwt de APK met Android build-tools, Three
 
 De looproutes, boerderijhekken, open poort en mijnkar kunnen worden gecontroleerd met
 `node test/valley-walk.test.mjs` nadat Three.js 0.180.0 lokaal is geïnstalleerd.
+
+## Blokgloed
+
+Open AI 3D Studio met `?project=blokgloed` of kies **Blokgloed · 3D-blokken** in de projectlijst.
+De zes kleuren zijn afzonderlijke 3D-objecten. Je kunt ze selecteren, draaien en als GLB exporteren.
+`blender -b -t 4 -P assets/blokgloed/build.py` maakt het GLB-bestand en de mobiele tegels opnieuw.
