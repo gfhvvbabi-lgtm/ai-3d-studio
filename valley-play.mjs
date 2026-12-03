@@ -5,11 +5,14 @@ import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
-import { setupWork } from './valley-work.mjs?v=munten1';
+import { setupWork } from './valley-work.mjs?v=vesting1';
 import { makeFirstPerson } from './valley-first-person.mjs?v=munten1';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { angleDelta, damp } from './preview/engine/park-motion.mjs';
 
+const params=new URLSearchParams(location.search);
+const inFortress=params.get('map')==='2';
+const ruinPortal=[58,38];
 const $=id=>document.getElementById(id);
 const world=$('world'),overlay=$('overlay'),stick=$('stick');
 const keys=new Set(), joystick=new T.Vector2(), drag=new T.Vector2();
@@ -40,7 +43,10 @@ window.addEventListener('keydown',e=>{
     else pause(!paused);
   }
   if(e.code==='KeyV'&&!e.repeat)$('view-mode').click();
-  if(e.code==='KeyE'&&!e.repeat&&!paused)work?.interact();
+  if(e.code==='KeyE'&&!e.repeat&&!paused){
+    if(!$('teleport').hidden && !work?.modal())$('teleport').click();
+    else work?.interact();
+  }
   if(!paused&&!work?.modal()&&movement.has(e.code)){e.preventDefault();keys.add(e.code)}
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
@@ -101,13 +107,39 @@ function labelSign(post,labels) {
   return sign;
 }
 
+function buildPortal(stage,walk,[x,z]){
+  const portal=new T.Group();
+  portal.position.set(x,walk.ground(x,z)+.16,z);
+  portal.rotation.x=-Math.PI*.5;
+  const ring=(radius,tube,color)=>{
+    const mesh=new T.Mesh(new T.TorusGeometry(radius,tube,8,48),
+      new T.MeshBasicMaterial({color,toneMapped:false}));
+    portal.add(mesh);
+  };
+  ring(1.43,.045,0x71eed8);
+  ring(1.03,.026,0xf0a6ff);
+  for(let i=0;i<8;i++){
+    const angle=i*Math.PI/4;
+    const glyph=new T.Mesh(new T.OctahedronGeometry(.15),
+      new T.MeshBasicMaterial({color:i%2?0xa9ffe8:0xe893ff,toneMapped:false}));
+    glyph.position.set(Math.cos(angle)*1.25,Math.sin(angle)*1.25,.17);
+    portal.add(glyph);
+  }
+  stage.add(portal);
+  return portal;
+}
+
 async function run(){
-  await prepareValleyDetails();
-  const gltf=await new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb');
+  const fortress=inFortress?await import('./fortress-world.js?v=1'):null;
+  const [gltf]=await Promise.all([
+    new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb'),
+    fortress?fortress.prepareFortress():prepareValleyDetails(),
+  ]);
   const stage=new T.Scene(),mapRoot=new T.Group();
   const sky=buildValleySky(stage);
   stage.add(mapRoot);
-  const clip=buildTropicalWorld(mapRoot);
+  const clip=fortress?null:buildTropicalWorld(mapRoot);
+  if(fortress)fortress.buildFortress(mapRoot);
   mapRoot.updateMatrixWorld(true);
   const lanternSockets=[];
   mapRoot.traverse(object=>{
@@ -120,12 +152,22 @@ async function run(){
   const detailTiles=['HD-gras · gazons en oevers','HD-struiken · dorpshoven en oevers']
     .flatMap(name=>mapRoot.getObjectByName(name)?.children??[]);
   const walk=makeWalkMap(mapRoot);
+  const portalSite=fortress?fortress.fortressPortal:ruinPortal;
+  const portal=buildPortal(stage,walk,portalSite);
+  const teleport=$('teleport');
+  teleport.textContent=fortress?'Terug naar de vallei':'Naar kaart 2';
+  teleport.onclick=()=>{
+    if(teleport.hidden||paused||work.modal())return;
+    pause(true);
+    location.assign(fortress?'./valley-play.html?arrival=ruine':'./valley-play.html?map=2');
+  };
+  if(fortress)$('map-title').textContent='Kaart 2 · Ruïnevesting';
   const signs=[];
   mapRoot.traverse(object=>{
     if(object.userData.routeLabels)signs.push(labelSign(object,object.userData.routeLabels));
   });
   const ambient=new T.AnimationMixer(mapRoot);
-  ambient.clipAction(clip).play();
+  if(clip)ambient.clipAction(clip).play();
   const avatar=new T.Group(),body=clone(gltf.scene);
   const pose=setupRig(body);
   const size=new T.Box3().setFromObject(body,true);
@@ -140,8 +182,8 @@ async function run(){
     color:0x151f19,opacity:.27,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
   }));
   contact.rotation.x=-Math.PI/2;stage.add(contact);
-  const updateVillagers=buildVillagers(stage,gltf.scene,walk,size,contact);
-  work=setupWork(stage,walk,avatar,()=>ready&&!paused);
+  const updateVillagers=fortress?null:buildVillagers(stage,gltf.scene,walk,size,contact);
+  work=setupWork(stage,walk,avatar,()=>ready&&!paused,fortress?[]:undefined);
   const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
   renderer.toneMapping=T.ACESFilmicToneMapping;
   world.append(renderer.domElement);
@@ -169,13 +211,16 @@ async function run(){
   let time=0,last=0,frameWindow=0,slowTime=0,distance=zoom;
   const speed=new T.Vector2(),intent=new T.Vector2(),target=new T.Vector3(),eyeRay=new T.Vector3(),subject=new T.Vector3();
   function spawn(){
-    floor=walk.ground(-2,7);
-    avatar.position.set(-2,floor,7);
-    avatar.rotation.y=heading=0;yaw=Math.PI;pitch=firstPerson?.08:.38;speed.set(0,0);
+    const [x,z]=fortress?fortress.fortressArrival:
+      params.get('arrival')==='ruine'?[ruinPortal[0],ruinPortal[1]+1.6]:[-2,7];
+    floor=walk.ground(x,z);
+    avatar.position.set(x,floor,z);
+    avatar.rotation.y=heading=fortress?Math.PI:0;yaw=heading+Math.PI;pitch=firstPerson?.08:.38;speed.set(0,0);
     target.copy(avatar.position);target.y+=.88;
   }
   spawn();
-  updateVillagers(0,0,avatar.position);
+  updateVillagers?.(0,0,avatar.position);
+  if(fortress)$('home').textContent='Terug naar de zuidpoort';
   $('home').onclick=()=>{spawn();pause(false)};
   $('center').onclick=()=>{yaw=heading+Math.PI;pitch=firstPerson?.08:.38};
   function move(dx,dz){
@@ -226,10 +271,12 @@ async function run(){
       avatar.rotation.y=heading;
       body.position.y=restY+Math.abs(Math.sin(phase))*.033*gait;
       pose(gait,phase,0,0,time,pace);
-      updateVillagers(dt,time,avatar.position);
+      updateVillagers?.(dt,time,avatar.position);
       work.update(dt,time);
       const {x,z}=avatar.position;
-      $('region').textContent=x<-27&&z<-8?'Mijnterrassen':((x<-23&&z>13)||(x<-8&&z>32))?'Boerderij':
+      teleport.hidden=work.modal()||Math.hypot(x-portalSite[0],z-portalSite[1])>2.65;
+      portal.rotation.z=time*.55;
+      $('region').textContent=fortress?(Math.hypot(x/40,z/29)<.91?'Binnen de vesting':'Onderweg rond de krater'):x<-27&&z<-8?'Mijnterrassen':((x<-23&&z>13)||(x<-8&&z>32))?'Boerderij':
         x>11&&z>24?'Mangrovemoeras':x>25&&z<-23?'Waterval':x>28?'Visvijver':'Markteiland';
     }
     contact.position.set(avatar.position.x,floor+.012,avatar.position.z);
@@ -278,8 +325,8 @@ async function run(){
     $('help').textContent='Herstart de vallei om verder te gaan.';
     $('start').textContent='Herstart';$('start').onclick=()=>location.reload();
   });
-  $('region').textContent='Markteiland';
-  $('help').textContent=matchMedia('(pointer:coarse)').matches
+  $('region').textContent=fortress?'Zuidelijke toegangsweg':'Markteiland';
+  $('help').textContent=fortress?'Volg de zuidelijke toegangsweg naar de vesting. Met de teleport keer je terug naar de mangroveruïne.':matchMedia('(pointer:coarse)').matches
     ? 'Loop met de joystick. Volg de ruitjes bij het plein om hout en steen te verzamelen.'
     : 'Loop met WASD of de joystick. Gebruik E of de actieknop bij een ruitje.';
   $('start').hidden=false;ready=true;pause(true);

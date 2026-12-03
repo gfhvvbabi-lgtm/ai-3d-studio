@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { goods,gear,quote,trade,replenish,equipGear,trainingScore } from './valley-economy.mjs';
-import {skillNames,itemNames,sites,recipes,levelFor,levelStart,loadSkills,requirement,reward,recipeError,craft} from './valley-skills.mjs?v=munten1';
+import {skillNames,itemNames,sites as valleySites,recipes,levelFor,levelStart,loadSkills,requirement,reward,recipeError,craft} from './valley-skills.mjs?v=munten1';
 
-export function setupWork(stage,walk,player,active) {
+export function setupWork(stage,walk,player,active,sites=valleySites) {
   const ui=id=>document.getElementById(id);
   const state=loadSkills({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
   const action=ui('valley-action'),panel=ui('work-panel'),report=ui('work-report');

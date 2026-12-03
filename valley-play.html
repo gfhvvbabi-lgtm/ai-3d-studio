@@ -10,7 +10,7 @@
 <body>
 <main id="world" aria-label="3D-vallei"></main>
 <header>
-  <strong>Magisch-tropische vallei</strong>
+  <strong id="map-title">Magisch-tropische vallei</strong>
   <span id="region">Laden…</span>
   <button id="day-clock" type="button" aria-label="Tijdstip wisselen" title="Tik om van tijdstip te wisselen">10:00</button>
   <button id="view-mode" type="button" aria-pressed="false" aria-label="First person">First person</button>
@@ -22,6 +22,7 @@
   <button id="held-tool" type="button" aria-label="Gereedschap wisselen" hidden>Lege handen</button>
   <button id="bag" type="button" aria-label="Rugzak en vaardigheden">Rugzak</button>
   <div id="action-box">
+    <button id="teleport" type="button" hidden>Teleporteer</button>
     <progress id="work-progress" max="1" value="0" aria-label="Actievoortgang" hidden></progress>
     <button id="valley-action" type="button" hidden>Actie</button>
   </div>
@@ -51,6 +52,6 @@
     <button id="home" type="button" hidden>Terug naar het dorp</button>
   </div>
 </section>
-<script type="module" src="./valley-play.mjs?v=naadloos1"></script>
+<script type="module" src="./valley-play.mjs?v=vesting1"></script>
 </body>
 </html>

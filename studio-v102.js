@@ -164,18 +164,24 @@ async function load(id) {
     $('project').value = project;
     return;
   }
-  let buildTropicalWorld;
-  if (id === 'tropical') {
+  let buildTropicalWorld, buildFortress;
+  if (id === 'tropical' || id === 'fortress') {
     importing=true;
     $('import').disabled=$('export').disabled=$('project').disabled=true;
     try {
-      say('Magisch-tropische vallei laden…');
-      const tropical=await import('./tropical-world.js?v=9');
-      await tropical.prepareValleyDetails();
-      ({buildTropicalWorld}=tropical);
+      say($('project').selectedOptions[0].textContent+' laden…');
+      if (id === 'fortress') {
+        const fortress=await import('./fortress-world.js?v=1');
+        await fortress.prepareFortress();
+        ({buildFortress}=fortress);
+      } else {
+        const tropical=await import('./tropical-world.js?v=9');
+        await tropical.prepareValleyDetails();
+        ({buildTropicalWorld}=tropical);
+      }
     } catch (error) {
       $('project').value=project??'robot';
-      say('De vallei kon niet worden geladen: '+error.message);
+      say('De kaart kon niet worden geladen: '+error.message);
       return;
     } finally {
       importing=false;
@@ -192,6 +198,9 @@ async function load(id) {
     model.name = 'Magisch-tropische vallei';
     clips = [buildTropicalWorld(model)];
     mixer = new T.AnimationMixer(model);
+  } else if (id === 'fortress') {
+    model.name='Ruïnevesting';
+    buildFortress(model);
   } else if (id === 'villa') {
     cleanup = buildVilla({model, scene, renderer});
   } else if (id === 'garden') {
@@ -273,7 +282,7 @@ $('cinema').onclick=()=>{try{if(!composer){composer=new EffectComposer(renderer)
 $('export').onclick=async()=>{if(exporting||importing)return;if(level?.playing){say('Stop de speeltest voor je exporteert');return;}exporting=true;$('import').disabled=true;$('export').disabled=true;$('project').disabled=true;const wasPaused=action?.paused; if(action)action.paused=true;try{say('GLB exporteren…');const data=await new GLTFExporter().parseAsync(model,{binary:true,animations:clips});const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));const a=document.createElement('a');a.href=url;a.download=(isWorld()||project==='imported'?model.name:project)+'.glb';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);say('GLB aangemaakt')}catch(e){say('Exportfout: '+e.message)}finally{if(action)action.paused=wasPaused;exporting=false;$('import').disabled=false;$('export').disabled=false;$('project').disabled=false}};
 new ResizeObserver(resize).observe(view);quality();
 const requested = new URLSearchParams(location.search).get('project');
-const initialProject = ['level','neon','robot','villa','test','garden','tropical'].includes(requested) ? requested : 'robot';
+const initialProject = ['level','neon','robot','villa','test','garden','tropical','fortress'].includes(requested) ? requested : 'robot';
 $('project').value = initialProject;
 load(initialProject);
 renderer.info.autoReset=false;
