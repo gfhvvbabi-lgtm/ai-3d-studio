@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { buildValleySky } from './valley-sky.mjs';
+import { buildValleySky } from './valley-sky.mjs?v=naadloos1';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=9';
 import { makeWalkMap } from './valley-walk.mjs';

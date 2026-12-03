@@ -36,6 +36,8 @@ export function buildValleySky(stage){
       float hash(vec2 p){return fract(sin(dot(p,vec2(128.42,32.73)))*43758.54);}
       float stars(vec2 p,float scale,float density){
         vec2 uv=p*scale,id=floor(uv);
+        // Wrap the star cells around a full turn of the sky.
+        id.x=mod(id.x,scale);
         float seed=hash(id);
         vec2 offset=vec2(hash(id+9.3),hash(id-4.2))*.64+.18;
         float dist=length(fract(uv)-offset);
@@ -56,16 +58,17 @@ export function buildValleySky(stage){
         sky+=vec3(1.,.53,.22)*smoothstep(.72,1.0,solar)*(.19+.26*dusk)*day;
         sky+=vec3(1.,.91,.54)*smoothstep(.9991,.99945,solar)*max(day,dusk);
         float night=(1.0-day)*(1.0-dusk*.53);
-        vec2 uv=vec2(az*.15915494+.5,altitude);
+        vec2 uv=vec2(az/6.28318530718+.5,altitude);
         float starMask=smoothstep(.05,.20,altitude);
         float sparkle=stars(uv,122.0,.965)+stars(uv+vec2(.13,.21),216.0,.972)*.49;
         sky+=vec3(.62,.78,1.)*night*starMask*sparkle;
         float t=time*.055;
-        float arc=.21+.085*sin(az*2.7+t)+.052*sin(az*6.0-t*.8);
+        // Whole-number frequencies keep the aurora continuous at ±π.
+        float arc=.21+.085*sin(az*3.0+t)+.052*sin(az*6.0-t*.8);
         float veil=exp(-abs(altitude-arc)*17.0);
-        float threads=.58+.42*sin(az*35.0+sin(az*4.4-t*.9)*4.0+altitude*18.0+t);
-        float spread=.55+.45*sin(az*3.1-t*.54);
-        float arc2=.395+.075*sin(az*3.3+t*.72)+.035*sin(az*7.7-t*.85);
+        float threads=.58+.42*sin(az*35.0+sin(az*4.0-t*.9)*4.0+altitude*18.0+t);
+        float spread=.55+.45*sin(az*3.0-t*.54);
+        float arc2=.395+.075*sin(az*3.0+t*.72)+.035*sin(az*8.0-t*.85);
         float violet=exp(-abs(altitude-arc2)*19.0);
         float ribbons=veil*threads*spread;
         sky+=night*(vec3(.035,.69,.52)*ribbons*.62+vec3(.43,.11,.73)*violet*(.28+spread*.33));
