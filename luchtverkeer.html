@@ -15,14 +15,16 @@ canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
 #menu[hidden]{display:none}
 button{border:0;border-radius:8px;background:#b9f4d0;color:#122b22;font:inherit;font-weight:700;padding:10px 24px;cursor:pointer}
 output{font-weight:700;font-variant-numeric:tabular-nums}p{margin:10px 0;color:#c5d8cf}
+#mission{color:#ffd590;font-size:.92rem;margin:4px 0 9px}
 </style>
 </head>
 <body><main>
 <header><div><a href="index.html">AI 3D Studio</a><h1>Luchtverkeer</h1></div><output id="score">Score 0 · Landingen 0</output></header>
+<p id="mission" role="status">Alle banen beschikbaar</p>
 <div id="stage">
 <canvas id="map" width="1672" height="941" aria-label="Speelkaart met drie landingsbanen en twee helikopterplatforms"></canvas>
 <div id="menu"><strong id="message">Klaar voor vertrek?</strong><button id="start" disabled>Start spel</button></div>
 </div>
-<p>Teken vanaf een toestel. Het volgt je lijn meteen. Laat los bij een oplichtend landingspunt om de landing in te plannen.</p>
+<p>Teken vanaf een toestel. Het volgt je lijn meteen. Laat los bij een oplichtend landingspunt. Tik op een vrije helikopter om die te laten wachten.</p>
 <p id="status" role="status">Kaart laden…</p>
-</main><script type="module" src="luchtverkeer.mjs?v=2"></script></body></html>
+</main><script type="module" src="luchtverkeer.mjs?v=3"></script></body></html>
