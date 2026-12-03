@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { buildValleySky } from './valley-sky.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=9';
 import { makeWalkMap } from './valley-walk.mjs';
@@ -104,8 +105,7 @@ async function run(){
   await prepareValleyDetails();
   const gltf=await new GLTFLoader().loadAsync('./preview/assets/paddenstoelpersonage.glb');
   const stage=new T.Scene(),mapRoot=new T.Group();
-  stage.background=new T.Color(0xadcfc5);
-  stage.fog=new T.Fog(0xadcfc5,54,132);
+  const sky=buildValleySky(stage);
   stage.add(mapRoot);
   const clip=buildTropicalWorld(mapRoot);
   mapRoot.updateMatrixWorld(true);
@@ -134,9 +134,8 @@ async function run(){
   body.scale.setScalar(scale);body.position.y=-size.min.y*scale;
   const restY=body.position.y;
   avatar.add(body);stage.add(avatar);
-  const sun=new T.DirectionalLight(0xffe6c6,2.15);
-  sun.position.set(-45,64,28);
-  stage.add(sun,new T.HemisphereLight(0xe4f6ff,0xa9a078,1.35));
+  const clock=$('day-clock');
+  clock.onclick=()=>{if(!ready||paused||work.modal())return;sky.skip();lampTick=0;pitch=firstPerson?-.12:.15;};
   const contact=new T.Mesh(new T.CircleGeometry(.33,24),new T.MeshBasicMaterial({
     color:0x151f19,opacity:.27,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,
   }));
@@ -194,7 +193,7 @@ async function run(){
     const raw=last?(now-last)*.001:0;last=now;
     const dt=Math.min(.055,raw);
     if(!paused){
-      time+=dt;ambient.update(dt);
+      time+=dt;ambient.update(dt);sky.advance(dt);
       frameWindow+=raw;
       if(raw>.034)slowTime+=raw;
       if(frameWindow>3){
@@ -252,6 +251,9 @@ async function run(){
       distance=damp(distance,clear,clear<distance?25:7,dt);
       camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
     }
+    sky.render(camera,time);
+    const clockText=sky.clock();
+    if(clock.textContent!==clockText)clock.textContent=clockText;
     if((lampTick-=dt)<=0){
       lampTick=.22;
       let nearest=null,best=15*15;
@@ -259,7 +261,7 @@ async function run(){
         const dist=avatar.position.distanceToSquared(socket);
         if(dist<best){nearest=socket;best=dist;}
       }
-      nearestLamp.intensity=nearest?8:0;
+      nearestLamp.intensity=nearest?2+sky.night()*22:0;
       if(nearest)nearestLamp.position.copy(nearest);
     }
     for(const sign of signs)sign.visible=sign.parent.position.distanceToSquared(avatar.position)<190;
