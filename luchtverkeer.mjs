@@ -70,6 +70,7 @@ function advance(unit, time) {
     unit.done = true;
     return;
   }
+  if (drag?.unit === unit && drag.drawing) return;
   unit.x += Math.cos(unit.angle) * remaining;
   unit.y += Math.sin(unit.angle) * remaining;
   const margin = 30;
@@ -174,7 +175,13 @@ function frame(time) {
     }
   }
   for (const unit of craft) {
-    line(unit, drag?.unit === unit ? drag.path : unit.route);
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.filter = 'blur(3px) brightness(0)';
+    ctx.translate(12, 17);
+    symbol(unit, time);
+    ctx.restore();
+    line(unit, unit.route);
     symbol(unit, time);
   }
   if (crash) {
@@ -202,26 +209,38 @@ canvas.addEventListener('pointerdown', event => {
   const unit = craft.filter(unit => !unit.target || unit.route.length > 1)
     .reduce((closest, unit) => distance(p, unit) < (closest ? distance(p, closest) : hitRadius) ? unit : closest, null);
   if (!unit) return;
-  drag = { unit, id: event.pointerId, path: [p] };
+  drag = { unit, id: event.pointerId, last: p, drawing: false };
   canvas.setPointerCapture(event.pointerId);
 });
+
+function extendRoute(p) {
+  if (!drag.drawing) {
+    drag.unit.target = null;
+    drag.unit.route = [];
+    drag.drawing = true;
+    status.textContent = 'Toestel volgt je lijn';
+  }
+  drag.unit.route.push(p);
+  drag.last = p;
+}
 
 canvas.addEventListener('pointermove', event => {
   if (drag?.id !== event.pointerId) return;
   const p = pointer(event);
-  if (distance(p, drag.path.at(-1)) >= 12) drag.path.push(p);
+  if (distance(p, drag.last) >= 8) extendRoute(p);
 });
 
 canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
-  const { unit, path } = drag;
-  drag = null;
+  const { unit } = drag;
   const p = pointer(event);
-  if (path.length < 2 && distance(p, path[0]) < 12) return;
+  if (distance(p, drag.last) >= 8) extendRoute(p);
+  const { drawing } = drag;
+  drag = null;
+  if (!drawing) return;
   const target = targets(unit).reduce((closest, target) =>
     distance(p, target.entry) < (closest ? distance(p, closest.entry) : 45) ? target : closest, null);
   unit.target = target;
-  unit.route = path.slice(1).filter(point => distance(unit, point) > 16);
   if (target) {
     while (unit.route.length && distance(unit.route.at(-1), target.entry) < 48) unit.route.pop();
     if (unit.icon !== 'heli') {
@@ -234,7 +253,7 @@ canvas.addEventListener('pointerup', event => {
     unit.route.push(target.entry, target.end);
     status.textContent = 'Landing ingepland';
   } else {
-    unit.route.push(p);
+    if (distance(unit.route.at(-1) ?? unit, p) > 0.5) unit.route.push(p);
     status.textContent = 'Koers gewijzigd';
   }
 });
@@ -260,4 +279,4 @@ map.onload = () => {
   requestAnimationFrame(frame);
 };
 map.onerror = () => { status.textContent = 'De landschapskaart kon niet worden geladen.'; };
-map.src = new URL('./luchtverkeer-kaart.jpg', import.meta.url).href;
+map.src = new URL('./luchtverkeer-kaart.jpg?v=2', import.meta.url).href;
