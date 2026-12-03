@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luchtverkeer · AI 3D Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b22;color:#eaf5ef;font:16px system-ui}
+main{width:min(1200px,100%);margin:auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:clamp(20px,4vw,36px);margin:0}a{color:#b4e9d4}
+#stage{position:relative;overflow:hidden;border:1px solid #58776d;border-radius:12px;background:#1a3e33}
+canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+#menu{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:#091719aa;padding:12px;text-align:center}
+#menu[hidden]{display:none}
+button{border:0;border-radius:8px;background:#b9f4d0;color:#122b22;font:inherit;font-weight:700;padding:10px 24px;cursor:pointer}
+output{font-weight:700;font-variant-numeric:tabular-nums}p{margin:10px 0;color:#c5d8cf}
+</style>
+</head>
+<body><main>
+<header><div><a href="index.html">AI 3D Studio</a><h1>Luchtverkeer</h1></div><output id="score">Score 0 · Landingen 0</output></header>
+<div id="stage">
+<canvas id="map" width="1672" height="941" aria-label="Speelkaart met drie landingsbanen en twee helikopterplatforms"></canvas>
+<div id="menu"><strong id="message">Klaar voor vertrek?</strong><button id="start" disabled>Start spel</button></div>
+</div>
+<p>Teken met je vinger of muis een route vanaf een toestel. Eindig bij een oplichtend landingspunt of laat eerder los om het toestel om te leiden.</p>
+<p id="status" role="status">Kaart laden…</p>
+</main><script type="module" src="luchtverkeer.mjs"></script></body></html>
