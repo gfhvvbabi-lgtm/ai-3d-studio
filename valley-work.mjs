@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { goods,gear,quote,trade,replenish,equipGear,trainingScore } from './valley-economy.mjs';
 import {skillNames,itemNames,sites,recipes,levelFor,levelStart,loadSkills,requirement,reward,recipeError,craft} from './valley-skills.mjs';
 
 export function setupWork(stage,walk,player,active) {
@@ -6,8 +7,11 @@ export function setupWork(stage,walk,player,active) {
   const state=loadSkills({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value)});
   const action=ui('valley-action'),panel=ui('work-panel'),report=ui('work-report');
   let nearest,task,tick=0,messageTime=0;
-  let mode='bag',heldKind='';
-  const categoryNames={'':'Lege handen',mining:'Houweel',wood:'Bijl',fishing:'Hengel'};
+  let mode='bag',heldKind='',marketClock=0,meal=0,tradeSide='sell',quantity=1;
+  const stationMode={bench:'craft',forge:'forge',market:'market'};
+  const refreshWallet=()=>{ui('wallet').textContent=state.market.coins+' munten';};
+  refreshWallet();
+  const categoryNames={'':'Lege handen',mining:'Houweel',wood:'Bijl',fishing:'Hengel',training:'Zwaard'};
   const categories=Object.keys(categoryNames);
   function equip(kind){
     heldKind=kind;
@@ -15,6 +19,7 @@ export function setupWork(stage,walk,player,active) {
   }
   ui('held-tool').onclick=()=>equip(categories[(categories.indexOf(heldKind)+1)%categories.length]);
   function equipped(){
+    if(heldKind==='training'||!heldKind)return state.market.equipped.hand;
     if(heldKind==='mining')return state.items.copperPick?'copperPick':state.items.pick?'pick':'basicPick';
     if(heldKind==='wood')return state.items.axe?'axe':'basicAxe';
     if(heldKind==='fishing')return state.items.rod?'rod':'basicRod';
@@ -40,8 +45,8 @@ export function setupWork(stage,walk,player,active) {
     post.position.set(site.x+site.dx,site.id==='fish'?.03:Number.isFinite(objectFloor)&&Math.abs(objectFloor-floor)<.42?objectFloor:floor,site.z+site.dz);
     stage.add(post);
     const art=new T.Group();post.add(art);
-    if(site.id==='bench'){
-      piece(art,'board',0x96673b,0,.62,0);
+    if(stationMode[site.id]||['farm','chickens','train'].includes(site.id)){
+      piece(art,'board',site.id==='forge'?0x655b63:site.id==='market'?0xb58a42:0x96673b,0,.62,0);
       for(const x of [-.29,.29])for(const z of [-.15,.15])piece(art,'leg',0x654b36,x,.28,z);
       piece(art,'rock',0x52636a,.10,.74,0).scale.set(.39,.19,.38);
     }else if(site.id==='fish'){
@@ -62,7 +67,7 @@ export function setupWork(stage,walk,player,active) {
   function announce(text){
     report.textContent=text;report.hidden=false;messageTime=3.5;
   }
-  function save(){if(!state.save())announce('Opslaan is niet beschikbaar op dit toestel.')}
+  function save(){refreshWallet();if(!state.save())announce('Opslaan is niet beschikbaar op dit toestel.')}
   function stop(message) {
     task=null;ui('work-progress').hidden=true;
     if(message)announce(message);
@@ -78,10 +83,27 @@ export function setupWork(stage,walk,player,active) {
   function renderPanel(){
     const body=ui('work-content');
     body.replaceChildren();
-    ui('work-title').textContent={bag:'Rugzak',skills:'Vaardigheden',guide:'Op pad',craft:'Werkbank'}[mode];
+    ui('work-title').textContent={bag:'Rugzak',skills:'Vaardigheden',guide:'Op pad',craft:'Werkbank',market:'Handelaar',forge:'Smidse',gear:'Uitrusting'}[mode];
     if(mode==='bag'){
       body.append(row('Basisgereedschap','Houweel · bijl · hengel'));
-      for(const [item,quantity] of Object.entries(state.items))if(quantity)body.append(row(itemNames[item],quantity));
+      for(const [item,count] of Object.entries(state.items))if(count)body.append(row(itemNames[item],count));
+      if(state.items.roast)button(body,'Eet gebraden maaltijd',()=>{
+        state.items.roast--;meal=28;announce('Maaltijd gegeten · tijdelijk sneller lopen');save();renderPanel();
+      });
+    }else if(mode==='gear'){
+      body.append(row('Oefenpoprecord',state.market.record+' punten'));
+      const equippedKeys=Object.values(state.market.equipped);
+      body.append(row('Gedragen',equippedKeys.filter(Boolean).map(key=>itemNames[key]).join(' · ')||'Geen'));
+      body.append(row('Trainingsscore',trainingScore(state)+' punten per beurt'));
+      for(const item of Object.keys(gear)){
+        if(!state.items[item])continue;
+        const worn=equippedKeys.includes(item);
+        button(body,(worn?'Berg op: ':'Draag: ')+itemNames[item],()=>{
+          if(equipGear(state,item)){equip('');save();renderPanel();}
+        });
+      }
+    }else if(mode==='market'){
+      renderMarket(body);
     }else if(mode==='skills'){
       for(const [skill,xp] of Object.entries(state.xp)){
         const level=levelFor(xp);
@@ -94,10 +116,13 @@ export function setupWork(stage,walk,player,active) {
         row('Markteiland','Jonge boom, steenbrok en werkbank bij het plein'),
         row('Visvijver','Volg de borden naar de houten vissteiger'),
         row('Mijnterrassen','Koper op het koperterras, zilver en goud bij de hoge trap'),
-        row('Aan de slag','Loop naar een ruitje en druk op de actieknop'),
+                row('Boerderij','Kippenren voor vlees en veren. Erf voor vacht, vlees en wol.'),
+        row('Handelaar','Verkoop grondstoffen en maak waardevolle uitrusting voor meer munten.'),
+        row('Smidse','Smelt erts tot baren. Smeed zwaarden, schilden en helmen.'),
+        row('Oefenpop','Draag uitrusting om meer trainingspunten te halen.'),
       );
     }else{
-      for(const recipe of recipes){
+      for(const recipe of recipes.filter(recipe=>(recipe.station??'bench')===(mode==='forge'?'forge':'bench'))){
         const button=document.createElement('button');
         const why=recipeError(state,recipe);
         const cost=Object.entries(recipe.cost).map(([name,n])=>n+' '+itemNames[name].toLowerCase()).join(' · ');
@@ -107,12 +132,43 @@ export function setupWork(stage,walk,player,active) {
         title.textContent=itemNames[recipe.out];detail.textContent=cost+' — '+(why||recipe.text);
         button.append(title,detail);
         button.onclick=()=>{
-          if(nearest?.id!=='bench'||!craft(state,recipe))return;
+          if(nearest?.id!==(recipe.station??'bench')||!craft(state,recipe))return;
           announce(itemNames[recipe.out]+' gemaakt · +'+recipe.xp+' XP');
           save();renderPanel();
         };
         body.append(button);
       }
+    }
+  }
+  function button(parent,label,activate){
+    const control=document.createElement('button');
+    control.type='button';control.textContent=label;control.onclick=activate;parent.append(control);
+    return control;
+  }
+  function renderMarket(body){
+    body.append(row('Portemonnee',state.market.coins+' munten'));
+    const controls=document.createElement('div');
+    controls.className='market-controls';
+    for(const [side,label] of [['sell','Verkopen'],['buy','Kopen']]){
+      button(controls,label,()=>{tradeSide=side;renderPanel();}).setAttribute('aria-pressed',String(tradeSide===side));
+    }
+    button(controls,'Aantal '+quantity,()=>{quantity=quantity===1?5:1;renderPanel();});
+    body.append(controls);
+    const list=Object.keys(goods).filter(item=>tradeSide==='buy'||state.items[item]);
+    if(!list.length)body.append(row('Je rugzak is leeg','Verzamel iets om te verkopen'));
+    for(const item of list){
+      const available=tradeSide==='buy'?state.market.stock[item]:state.items[item];
+      const count=Math.max(1,Math.min(quantity,available));
+      const total=quote(state,item,tradeSide,count);
+      const worn=Object.values(state.market.equipped).includes(item);
+      const disabled=!available||total===null||(tradeSide==='buy'?total>state.market.coins:worn&&count===available);
+      const control=button(body,itemNames[item]+' ×'+count+' · '+(total===null?(tradeSide==='buy'?'Uitverkocht':'Voorraad vol'):total+' munten')
+        +' · '+(tradeSide==='buy'?'Voorraad '+available:worn?'Uitgerust':'In rugzak '+available),()=>{
+        if(nearest?.id!=='market'||!trade(state,item,tradeSide,count))return;
+        announce((tradeSide==='buy'?'Gekocht':'Verkocht')+' · '+count+' × '+itemNames[item]+' · '+total+' munten');
+        save();renderPanel();
+      });
+      control.className='recipe';control.disabled=disabled;
     }
   }
   function open(next){stop();mode=next;panel.hidden=false;renderPanel();}
@@ -121,6 +177,10 @@ export function setupWork(stage,walk,player,active) {
   ui('work-bag').onclick=()=>open('bag');
   ui('work-skills').onclick=()=>open('skills');
   ui('work-guide').onclick=()=>open('guide');
+  ui('work-gear').onclick=()=>open('gear');
+  ui('work-market').onclick=()=>{
+    if(nearest?.id==='market')open('market');else announce('Loop naar de handelaar bij het marktplein.');
+  };
   ui('work-craft').onclick=()=>{
     if(nearest?.id==='bench')open('craft');
     else announce('Ga naar de werkbank bij het marktplein.');
@@ -128,13 +188,13 @@ export function setupWork(stage,walk,player,active) {
   function interact(){
     if(!active()||!panel.hidden||!nearest||task)return;
     const site=nearest;
-    if(site.id==='bench'){open('craft');return;}
+    if(stationMode[site.id]){open(stationMode[site.id]);return;}
     const issue=requirement(state,site);
     if(issue){announce(issue);return;}
     if(site.marker.cooldown>0){announce('Deze plek herstelt even.');return;}
     const upgraded=site.skill==='wood'?state.items.axe:site.skill==='fishing'?state.items.rod:state.items.copperPick;
     const duration=upgraded?1.12:1.8;
-    equip(site.skill);
+    if(categories.includes(site.skill))equip(site.skill);
     task={site,duration,time:0};
     ui('work-progress').value=0;
     ui('work-progress').hidden=false;
@@ -142,9 +202,14 @@ export function setupWork(stage,walk,player,active) {
   action.onclick=interact;
   return {
     modal:()=>!panel.hidden,close,cancel:()=>stop(),interact,equipped,
+    speedBonus:()=>meal>0?1.18:1,
+    heldShield:()=>state.market.equipped.offhand,
     actionPose:()=>task?{kind:task.site.skill,progress:task.time/task.duration}:null,
     update(dt,time) {
-      tick+=dt;
+      tick+=dt;meal=Math.max(0,meal-dt);
+      marketClock+=dt;
+      if(marketClock>=65){marketClock-=65;replenish(state);save();if(!panel.hidden&&mode==='market')renderPanel();}
+
       if(messageTime>0&&(messageTime-=dt)<=0)report.hidden=true;
       for(const site of sites) {
         const {post,pin,art}=site.marker;
@@ -164,7 +229,7 @@ export function setupWork(stage,walk,player,active) {
         }
         action.hidden=!nearest;
         if(nearest)action.textContent=task?'Bezig…':nearest.name;
-        if(mode==='craft'&&!panel.hidden&&nearest?.id!=='bench')close();
+        if(['craft','forge','market'].includes(mode)&&!panel.hidden&&stationMode[nearest?.id]!==mode)close();
       }
       if(!task)return;
       if(nearest!==task.site||Math.hypot(player.position.x-task.site.x,player.position.z-task.site.z)>1.94){
@@ -177,8 +242,15 @@ export function setupWork(stage,walk,player,active) {
         const before=levelFor(state.xp[site.skill]);
         reward(state,site);
         const level=levelFor(state.xp[site.skill]);
-        site.marker.cooldown=1.2;
-        announce('+1 '+itemNames[site.item].toLowerCase()+' · +'+site.xp+' XP'+(level>before?' · Niveau '+level+'!':''));
+        site.marker.cooldown=site.skill==='farm'?6:1.2;
+        if(site.id==='train'){
+          const score=trainingScore(state);
+          state.market.record=Math.max(score,state.market.record);
+          announce(score+' punten op de oefenpop · Record '+state.market.record+' · +'+site.xp+' XP');
+          save();stop();return;
+        }
+        const harvest=[itemNames[site.item],...Object.entries(site.extra??{}).map(([item,n])=>n+' '+itemNames[item].toLowerCase())].join(' · ');
+        announce('+ '+harvest+' · +'+site.xp+' XP'+(level>before?' · Niveau '+level+'!':''));
         save();stop();
       }
     },

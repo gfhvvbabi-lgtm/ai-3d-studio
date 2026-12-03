@@ -52,3 +52,6 @@ progress{width:100%;height:8px;accent-color:#b7d993}
   header{flex-wrap:wrap}
   #day-clock{order:1}
 }
+#wallet{color:#f3cd73;font-weight:650;font-variant-numeric:tabular-nums}
+.market-controls{display:flex;gap:6px;margin:6px 0}
+.market-controls [aria-pressed="true"]{background:#436348}

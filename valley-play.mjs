@@ -206,7 +206,7 @@ async function run(){
       intent.y+=Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
       intent.clampLength(0,1);
       const power=intent.length();
-      const magnitude=power>.085?3.7*(power-.085)/.915:0;
+      const magnitude=power>.085?3.7*work.speedBonus()*(power-.085)/.915:0;
       if(power>.085){
         const {x,y}=intent;
         intent.set(x*Math.cos(yaw)+y*Math.sin(yaw),-x*Math.sin(yaw)+y*Math.cos(yaw)).normalize();
@@ -270,7 +270,7 @@ async function run(){
       tile.visible=dx*dx+dz*dz<44*44;
     }
     renderer.render(stage,camera);
-    if(firstPerson)viewmodel.render(renderer,camera.aspect,work.equipped(),gait,phase,work.actionPose());
+    if(firstPerson)viewmodel.render(renderer,camera.aspect,work.equipped(),gait,phase,work.actionPose(),work.heldShield());
   }
   renderer.domElement.addEventListener('webglcontextlost',event=>{
     event.preventDefault();renderer.setAnimationLoop(null);

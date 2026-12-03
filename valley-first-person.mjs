@@ -59,8 +59,26 @@ export function makeFirstPerson(){
   tool('basicPick','pick',0x626e76);tool('pick','pick',0x9ca49d);tool('copperPick','pick',0xcf783c);
   tool('basicAxe','axe',0x717e80);tool('axe','axe',0xb7bbb0);
   tool('basicRod','rod',0x6f7776);tool('rod','rod',0x4ea0a6);
+  for(const [name,color] of [['sword',0xcd874f],['silverSword',0xc2d6e8]]){
+    const sword=new T.Group();
+    sword.name=name;
+    sword.position.set(0,.026,-.037);
+    sword.rotation.set(-.19,0,-.28);
+    equipment[name]=sword;tools.add(sword);
+    tube(sword,wood,0,.026,0,.017,.021,.135);
+    box(sword,0x96673b,0,.114,0,.18,.035,.057);
+    box(sword,color,0,.28,0,.068,.30,.035);
+    mesh(sword,new T.ConeGeometry(.040,.075,4),color,0,.463,0).rotation.y=Math.PI/4;
+  }
+  const shield=new T.Group();
+  left.add(shield);
+  const plate=tube(shield,0xb97f48,0,.025,-.090,.19,.15,.035);
+  plate.rotation.x=Math.PI/2;
+  const boss=mesh(shield,new T.SphereGeometry(.044,10,7),0xecc17e,0,.025,-.119);
+  boss.scale.z=.59;
   let equipped;
-  function render(renderer,aspect,held,gait,phase,work){
+  function render(renderer,aspect,held,gait,phase,work,wornShield){
+    shield.visible=Boolean(wornShield);
     if(equipped!==held){
       equipped=held;
       for(const [name,node] of Object.entries(equipment))node.visible=name===held;

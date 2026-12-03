@@ -15,7 +15,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 assets="$work/assets"
 mkdir -p "$assets"/{preview/assets,preview/engine,vendor/three/build,vendor/three/examples/jsm/{environments,loaders,utils}} "$work/classes" "$work/dex"
-cp "$repo"/valley-play.{html,css,mjs} "$repo"/valley-walk.mjs "$repo"/valley-avatar.mjs "$repo"/valley-npcs.mjs "$repo"/valley-{work,skills,first-person,sky}.mjs "$assets/"
+cp "$repo"/valley-play.{html,css,mjs} "$repo"/valley-walk.mjs "$repo"/valley-avatar.mjs "$repo"/valley-npcs.mjs "$repo"/valley-{work,skills,first-person,sky,economy}.mjs "$assets/"
 cp "$repo"/tropical-{world,motion,grass,shrubs,surfaces,lanterns}.js "$assets/"
 mkdir -p "$assets/assets/vallei"
 cp "$repo"/assets/vallei/{grasbodem-hd.webp,graspollen-hd.glb,struiken-hd.glb,bouwmaterialen-hd.webp} "$assets/assets/vallei/"
