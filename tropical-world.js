@@ -1,8 +1,11 @@
 import * as T from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { addValleyGrass, paintValleyGrass } from './tropical-grass.js?v=hd1';
-export { prepareValleyGrass } from './tropical-grass.js?v=hd1';
+import { addValleyGrass, paintValleyGrass, prepareValleyGrass } from './tropical-grass.js?v=hd1';
+import { addValleyShrubs, prepareValleyShrubs } from './tropical-shrubs.js';
+export async function prepareValleyDetails(){
+  await Promise.all([prepareValleyGrass(),prepareValleyShrubs()]);
+}
 import { buildOak } from './preview/engine/oak.mjs';
 import { animateFarmAnimal, animatePondFrog, WORLD_LOOP } from './tropical-motion.js';
 
@@ -808,9 +811,10 @@ export function buildTropicalWorld(model) {
     }
     blob('glow',x,y+s*.77,z,s*.17,s*.18,s*.17);
   }
+  const shrubs=[];
   function greenery(parent,name,cx,cz,rx,rz,count,allow) {
     asset(parent,name,cx,0,cz,tools=>{
-      const {blob,rock}=tools;
+      const {rock}=tools;
       for(let i=0;i<count;i++) {
         const x=spread(rx*2),z=spread(rz*2),wx=cx+x,wz=cz+z,y=elevation(wx,wz);
         if(Math.abs(wx)>76||Math.abs(wz)>53||y<.56||!allow(wx,wz))continue;
@@ -820,10 +824,7 @@ export function buildTropicalWorld(model) {
         if(r<.28)palm(tools,x,y,z,h,spread(2.6));
         else if(r<.54)fern(tools,x,y,z,h*.52);
         else if(r<.65)bloom(tools,x,y,z,h*.42,r<.6?'pink':'purple');
-        else {
-          blob(r<.8?'jungle':'leaf',x,y+h*.21,z,h*.63,h*.41,h*.55);
-          blob('lime',x+.31,y+h*.47,z-.2,h*.33,h*.24,h*.35);
-        }
+        else shrubs.push([wx,y,wz,h,rand()*2*Math.PI,rand()]);
         if(i%12===0)rock('glow',x+.25,y+.53,z,.075,.075,.075);
       }
     },0,false);
@@ -1156,6 +1157,7 @@ export function buildTropicalWorld(model) {
   });
   animationTracks.push(...animatePondFrog(fishing,elevation));
 
+  addValleyShrubs(basin,shrubs);
   const grasses=new T.Group();
   grasses.name='HD-gras · gazons en oevers';
   grasses.userData.worldArea=true;
