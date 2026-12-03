@@ -5,8 +5,8 @@ import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
-import { setupWork } from './valley-work.mjs';
-import { makeFirstPerson } from './valley-first-person.mjs';
+import { setupWork } from './valley-work.mjs?v=munten1';
+import { makeFirstPerson } from './valley-first-person.mjs?v=munten1';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { angleDelta, damp } from './preview/engine/park-motion.mjs';
 
