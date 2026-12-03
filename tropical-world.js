@@ -3,8 +3,10 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 
 import { addValleyGrass, paintValleyGrass, prepareValleyGrass } from './tropical-grass.js?v=hd1';
 import { addValleyShrubs, prepareValleyShrubs } from './tropical-shrubs.js';
+import { prepareValleySurfaces, surfaceUV, valleySurface } from './tropical-surfaces.js';
+import { addValleyLanterns } from './tropical-lanterns.js';
 export async function prepareValleyDetails(){
-  await Promise.all([prepareValleyGrass(),prepareValleyShrubs()]);
+  await Promise.all([prepareValleyGrass(),prepareValleyShrubs(),prepareValleySurfaces()]);
 }
 import { buildOak } from './preview/engine/oak.mjs';
 import { animateFarmAnimal, animatePondFrog, WORLD_LOOP } from './tropical-motion.js';
@@ -96,7 +98,7 @@ export function buildTropicalWorld(model) {
       const color=palette[key] ?? key;
       const luminous=key==='glow'||key==='crystal';
       materials.set(key,new T.MeshStandardMaterial({name:typeof key==='string'?key:'Terrein',
-        color,roughness:.88,emissive:luminous?color:0,emissiveIntensity:luminous?.55:0}));
+        ...valleySurface(key),color,roughness:.88,emissive:luminous?color:0,emissiveIntensity:luminous?.55:0}));
     }
     return materials.get(key);
   }
@@ -163,7 +165,9 @@ export function buildTropicalWorld(model) {
         }
       }
       const copy=geo.index?geo.toNonIndexed():geo.clone();
-      buckets.get(key).push(copy.applyMatrix4(transform));
+      copy.applyMatrix4(transform);
+      if(material(key).map)surfaceUV(copy,key);
+      buckets.get(key).push(copy);
     }
     const box=(key,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0)=>stamp(boxGeo,key,x,y,z,sx,sy,sz,rx,ry,rz);
     const rock=(key,x,y,z,sx,sy,sz)=>stamp(rockGeo,key,x,y,z,sx,sy,sz,spread(.7),rand()*6.28,spread(.7));
@@ -282,6 +286,7 @@ export function buildTropicalWorld(model) {
     const surface=material(key).clone();
     surface.vertexColors=true;
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    if(surface.map)surfaceUV(geo,key);
     const road=mesh(parent,geo,surface,name);
     road.material.side=T.DoubleSide;
     road.userData.worldObject=true;
@@ -303,6 +308,7 @@ export function buildTropicalWorld(model) {
         foundation.computeVertexNormals();
         const stone=material('stone').clone();
         stone.side=T.DoubleSide;
+        if(stone.map)surfaceUV(foundation,'stone');
         mesh(parent,foundation,stone,'Keermuur · '+name);
       }
     }
@@ -999,6 +1005,7 @@ export function buildTropicalWorld(model) {
     const surface=material('plank').clone();
     surface.vertexColors=true;
     surface.side=T.DoubleSide;
+    if(surface.map)surfaceUV(deck,'plank');
     mesh(node,deck,surface,'Doorlopend plankendek').userData.walkSurface=true;
   }
   boardwalk(fishing,'Houten visserssteiger op palen',fishingDeck,1.73);
@@ -1157,7 +1164,11 @@ export function buildTropicalWorld(model) {
   });
   animationTracks.push(...animatePondFrog(fishing,elevation));
 
-  addValleyShrubs(basin,shrubs);
+  const lanterns=addValleyLanterns(basin,elevation,(x,z)=>pathClear(x,z,.43)&&
+    plots.every(clear=>clear(x,z,.68))&&shore(x,z)>1.35);
+  for(const pole of lanterns.children)reservePlot(pole.position.x,pole.position.z,.64,.64,0);
+  addValleyShrubs(basin,shrubs.filter(([x,y,z,size])=>lanterns.children.every(pole=>
+    Math.hypot(pole.position.x-x,pole.position.z-z)>size*.63+.52)));
   const grasses=new T.Group();
   grasses.name='HD-gras · gazons en oevers';
   grasses.userData.worldArea=true;

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=8';
+import { buildTropicalWorld, prepareValleyDetails } from './tropical-world.js?v=9';
 import { makeWalkMap } from './valley-walk.mjs';
 import { setupRig } from './valley-avatar.mjs';
 import { buildVillagers } from './valley-npcs.mjs';
@@ -108,6 +108,15 @@ async function run(){
   stage.fog=new T.Fog(0xadcfc5,54,132);
   stage.add(mapRoot);
   const clip=buildTropicalWorld(mapRoot);
+  mapRoot.updateMatrixWorld(true);
+  const lanternSockets=[];
+  mapRoot.traverse(object=>{
+    if(object.userData.lanternSocket)lanternSockets.push(object.getWorldPosition(new T.Vector3()));
+  });
+  const nearestLamp=new T.PointLight(0xffbe70,8,7.5,2);
+  stage.add(nearestLamp);
+  let lampTick=0;
+
   const detailTiles=['HD-gras · gazons en oevers','HD-struiken · dorpshoven en oevers']
     .flatMap(name=>mapRoot.getObjectByName(name)?.children??[]);
   const walk=makeWalkMap(mapRoot);
@@ -242,6 +251,16 @@ async function run(){
       }
       distance=damp(distance,clear,clear<distance?25:7,dt);
       camera.position.copy(target).addScaledVector(eyeRay,distance);camera.lookAt(target);
+    }
+    if((lampTick-=dt)<=0){
+      lampTick=.22;
+      let nearest=null,best=15*15;
+      for(const socket of lanternSockets){
+        const dist=avatar.position.distanceToSquared(socket);
+        if(dist<best){nearest=socket;best=dist;}
+      }
+      nearestLamp.intensity=nearest?8:0;
+      if(nearest)nearestLamp.position.copy(nearest);
     }
     for(const sign of signs)sign.visible=sign.parent.position.distanceToSquared(avatar.position)<190;
     for(const tile of detailTiles){
